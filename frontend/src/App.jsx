@@ -1,0 +1,24 @@
+import { Routes, Route, Navigate } from 'react-router-dom';
+import Layout from './components/Layout.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Sites from './pages/Sites.jsx';
+import Monitoring from './pages/Monitoring.jsx';
+import Hazards from './pages/Hazards.jsx';
+import HazardDetail from './pages/HazardDetail.jsx';
+import Safety from './pages/Safety.jsx';
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/sites" element={<Sites />} />
+        <Route path="/monitoring" element={<Monitoring />} />
+        <Route path="/hazards" element={<Hazards />} />
+        <Route path="/hazards/:id" element={<HazardDetail />} />
+        <Route path="/safety" element={<Safety />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

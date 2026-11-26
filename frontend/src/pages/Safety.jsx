@@ -1,0 +1,478 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceDot,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  assignAssessmentWorker,
+  createWorker,
+  errorMessage,
+  getSafetyAlerts,
+  getSafetyAssessments,
+  getSafetyOverview,
+  getSafetyTrends,
+  getSites,
+  getWorkers,
+  updateSafetyAlertStatus,
+} from '../services/api.js';
+import StatCard from '../components/StatCard.jsx';
+import { RiskBadge, StatusBadge } from '../components/Badges.jsx';
+import { ErrorBlock, LoadingBlock, PageHeader } from '../components/Feedback.jsx';
+
+const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+
+function workerLabel(assessment) {
+  return assessment.workerId?.name || assessment.workerCode || `Observation ${Number(assessment.observationIndex) + 1}`;
+}
+
+export default function Safety() {
+  const [sites, setSites] = useState([]);
+  const [siteId, setSiteId] = useState('');
+  const [overview, setOverview] = useState(null);
+  const [trends, setTrends] = useState([]);
+  const [granularity, setGranularity] = useState('day');
+  const [assessments, setAssessments] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [alertSeverity, setAlertSeverity] = useState('');
+  const [workers, setWorkers] = useState([]);
+  const [workerForm, setWorkerForm] = useState({ code: '', name: '' });
+  const [drafts, setDrafts] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(
+    async (
+      selectedSite = siteId,
+      selectedGranularity = granularity,
+      severity = alertSeverity,
+    ) => {
+      setLoading(true);
+      setError('');
+      try {
+        const [siteList, safetyOverview, safetyTrends, assessmentData, alertData, workerData] =
+          await Promise.all([
+            getSites(),
+            getSafetyOverview(selectedSite),
+            getSafetyTrends({ granularity: selectedGranularity, days: 30, weeks: 12, siteId: selectedSite }),
+            getSafetyAssessments(selectedSite ? { siteId: selectedSite, limit: 25 } : { limit: 25 }),
+            getSafetyAlerts({
+              limit: 50,
+              ...(selectedSite ? { siteId: selectedSite } : {}),
+              ...(severity ? { severity } : {}),
+            }),
+            getWorkers(selectedSite),
+          ]);
+        setSites(siteList);
+        setOverview(safetyOverview);
+        setTrends(safetyTrends);
+        setAssessments(assessmentData.items || []);
+        setAlerts(alertData.items || []);
+        setWorkers(workerData);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          (assessmentData.items || []).forEach((assessment) => {
+            if (next[assessment._id] === undefined) {
+              next[assessment._id] = assessment.workerId?._id || '';
+            }
+          });
+          return next;
+        });
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [siteId, granularity, alertSeverity],
+  );
+
+  useEffect(() => {
+    load('', 'day', '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function changeSite(event) {
+    const value = event.target.value;
+    setSiteId(value);
+    await load(value, granularity, alertSeverity);
+  }
+
+  async function changeGranularity(value) {
+    setGranularity(value);
+    await load(siteId, value, alertSeverity);
+  }
+
+  async function changeSeverity(event) {
+    const value = event.target.value;
+    setAlertSeverity(value);
+    await load(siteId, granularity, value);
+  }
+
+  async function addWorker(event) {
+    event.preventDefault();
+    if (!siteId) {
+      setError('Select a site before adding a worker.');
+      return;
+    }
+    if (!workerForm.code.trim() && !workerForm.name.trim()) {
+      setError('Enter a worker code or name.');
+      return;
+    }
+    setBusy('worker');
+    setError('');
+    setNotice('');
+    try {
+      await createWorker({ siteId, ...workerForm });
+      setWorkerForm({ code: '', name: '' });
+      setNotice('Worker record created.');
+      await load(siteId, granularity, alertSeverity);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function assignWorker(assessment) {
+    const workerId = drafts[assessment._id];
+    if (!workerId) {
+      setError('Choose a worker before assigning this observation.');
+      return;
+    }
+    setBusy(assessment._id);
+    setError('');
+    setNotice('');
+    try {
+      await assignAssessmentWorker(assessment._id, { workerId });
+      setNotice('Worker assigned; repeat violations recalculated.');
+      await load(siteId, granularity, alertSeverity);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function updateAlert(alert, status) {
+    setBusy(alert._id);
+    setError('');
+    setNotice('');
+    try {
+      await updateSafetyAlertStatus(alert._id, status, 'Supervisor');
+      setNotice(`${status === 'Resolved' ? 'Resolved' : 'Acknowledged'} alert: ${alert.title}`);
+      await load(siteId, granularity, alertSeverity);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  if (loading) return <LoadingBlock label="Loading safety intelligence…" />;
+
+  const attention = workers.filter((worker) => worker.safetyHistory?.attention);
+  const trendPoints = trends.filter((point) => point.complianceRate != null);
+  const onlyTrendPoint = trendPoints.length === 1 ? trendPoints[0] : null;
+
+  return (
+    <div>
+      <PageHeader
+        title="Safety Intelligence"
+        description="Worker PPE observations, repeat violation records and safety alerts generated by the Milestone 2 Safety Agent."
+        actions={
+          <select className="select" value={siteId} onChange={changeSite} aria-label="Choose safety site">
+            <option value="">All sites</option>
+            {sites.map((site) => (
+              <option key={site._id} value={site._id}>{site.name}</option>
+            ))}
+          </select>
+        }
+      />
+
+      {error ? <ErrorBlock message={error} onRetry={() => load(siteId, granularity, alertSeverity)} /> : null}
+      {notice ? <div className="notice">{notice}</div> : null}
+
+      <section className="stat-grid">
+        <StatCard
+          value={`${overview?.complianceRate ?? 0}%`}
+          label="PPE Compliance"
+          hint={`${overview?.compliantWorkers ?? 0}/${overview?.observations ?? 0} observations with no violation`}
+          testId="safety-compliance"
+        />
+        <StatCard value={overview?.violations ?? 0} label="Violations" hint="Explicit missing-PPE evidence" tone="warning" />
+        <StatCard value={overview?.repeatViolations ?? 0} label="Repeated" hint="2nd+ occurrence for a worker" tone="warning" />
+        <StatCard
+          value={overview?.unverifiedWorkers ?? 0}
+          label="Unverified"
+          hint={`Only ${overview?.verifiedCoverage ?? 0}% of observations had every item visible`}
+        />
+        <StatCard value={overview?.openAlerts ?? 0} label="Open Alerts" hint="Unresolved safety alerts" tone="critical" />
+      </section>
+
+      <p className="panel-note">
+        Compliance counts observations that produced no missing-PPE violation. Items the model could not see
+        (typically goggles or gloves) are tracked as <strong>unverified</strong> and shown separately rather than
+        being treated as violations &mdash; {overview?.fullyVerifiedCompliant ?? 0} observation(s) had every required
+        item positively verified and no violation.
+      </p>
+
+      <section className="panel-grid two">
+        <div className="panel">
+          <div className="panel-heading">
+            <h3 className="panel-title">PPE Compliance Trend</h3>
+            <div className="segmented" role="group" aria-label="Trend granularity">
+              <button
+                type="button"
+                className={`btn ${granularity === 'day' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => changeGranularity('day')}
+              >
+                Daily
+              </button>
+              <button
+                type="button"
+                className={`btn ${granularity === 'week' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => changeGranularity('week')}
+              >
+                Weekly
+              </button>
+            </div>
+          </div>
+          <div className="chart-wrap">
+            {trendPoints.length ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <LineChart data={trends}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={16} />
+                  <YAxis domain={[0, 100]} />
+                  <Tooltip formatter={(value) => (value == null ? 'No observations' : `${value}%`)} />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="complianceRate"
+                    name="Compliance %"
+                    stroke="#4bb6a8"
+                    connectNulls={false}
+                    dot={{ r: 3 }}
+                    activeDot={{ r: 5 }}
+                    isAnimationActive={false}
+                  />
+                  {onlyTrendPoint ? (
+                    <ReferenceDot
+                      x={onlyTrendPoint.label}
+                      y={onlyTrendPoint.complianceRate}
+                      r={6}
+                      fill="#4bb6a8"
+                      stroke="#fff"
+                      strokeWidth={2}
+                      label={{
+                        value: `${onlyTrendPoint.complianceRate}%`,
+                        position: 'top',
+                        fill: '#333',
+                        fontSize: 12,
+                      }}
+                    />
+                  ) : null}
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="chart-empty">No safety observations in this period.</div>
+            )}
+          </div>
+          <p className="panel-note">
+            {trendPoints.length === 0
+              ? 'Upload and analyse an image to populate the compliance trend.'
+              : trendPoints.length === 1
+                ? `Only ${onlyTrendPoint.label} has observations (${onlyTrendPoint.observations} worker(s), ${onlyTrendPoint.complianceRate}% compliant). A line needs at least two periods; upload on another day to see the trend.`
+                : 'Days/weeks without observations are left blank rather than plotted as 0%.'}
+          </p>
+        </div>
+
+        <div className="panel">
+          <h3 className="panel-title">Missing PPE Breakdown</h3>
+          <div className="chart-wrap">
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={overview?.violationBreakdown || []}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="ppeType" />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="count" fill="#d9534f" isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="panel-note">
+            Counts only explicit <code>no_*</code> detections associated with a worker; items that were simply not
+            visible are reported as unverified, not as violations.
+          </p>
+        </div>
+      </section>
+
+      <section className="panel form-panel">
+        <h3 className="panel-title">Worker Register</h3>
+        <form className="site-form" onSubmit={addWorker}>
+          <div className="site-form-row">
+            <label><span>Worker code</span><input value={workerForm.code} onChange={(event) => setWorkerForm((prev) => ({ ...prev, code: event.target.value }))} maxLength={60} /></label>
+            <label><span>Worker name</span><input value={workerForm.name} onChange={(event) => setWorkerForm((prev) => ({ ...prev, name: event.target.value }))} maxLength={120} /></label>
+          </div>
+          <div className="form-actions">
+            <button className="btn btn-primary" type="submit" disabled={!siteId || busy === 'worker'}>Add Worker</button>
+          </div>
+        </form>
+        {workers.length ? (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Code</th><th>Name</th><th>Observations</th><th>Violations</th>
+                  <th>Repeated</th><th>Last seen</th><th>Status</th>
+                </tr>
+              </thead>
+              <tbody>{workers.map((worker) => (
+                <tr key={worker._id}>
+                  <td>{worker.code || '—'}</td>
+                  <td>{worker.name || '—'}</td>
+                  <td>{worker.safetyHistory?.observations || 0}</td>
+                  <td>{worker.safetyHistory?.violations || 0}</td>
+                  <td>{worker.safetyHistory?.repeatViolations || 0}</td>
+                  <td>{worker.safetyHistory?.lastObservationAt ? new Date(worker.safetyHistory.lastObservationAt).toLocaleString() : '—'}</td>
+                  <td>
+                    {worker.safetyHistory?.attention
+                      ? <span className="badge risk-critical">Needs attention</span>
+                      : <StatusBadge status={worker.status} />}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="muted">No worker records for this site.</p>}
+        {attention.length ? (
+          <p className="panel-note">
+            {attention.length} worker(s) require additional safety attention (repeat violations or 3+ non-compliant observations).
+          </p>
+        ) : null}
+      </section>
+
+      <section className="panel">
+        <h3 className="panel-title">Recent Worker Assessments</h3>
+        <p className="panel-note">
+          The model cannot identify people across images. Label an observation with a worker to build their history,
+          detect repeats and enable per-worker analytics.
+        </p>
+        {assessments.length ? (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Worker</th><th>Status</th><th>Missing PPE</th><th>Unverified</th>
+                  <th>Severity</th><th>Repeat</th><th>Assign</th>
+                </tr>
+              </thead>
+              <tbody>{assessments.map((assessment) => (
+                <tr key={assessment._id}>
+                  <td>
+                    {workerLabel(assessment)}
+                    {assessment.workerId ? null : <span className="muted"> (unassigned)</span>}
+                  </td>
+                  <td>
+                    {assessment.violations?.length
+                      ? 'Non-compliant'
+                      : assessment.compliant
+                        ? assessment.unknownItems?.length
+                          ? 'Compliant (partial)'
+                          : 'Compliant'
+                        : 'Unverified'}
+                  </td>
+                  <td>{assessment.missingItems?.join(', ') || 'None'}</td>
+                  <td>{assessment.unknownItems?.join(', ') || 'None'}</td>
+                  <td><RiskBadge level={assessment.severity} /></td>
+                  <td>{assessment.repeatCount || 1}</td>
+                  <td>
+                    <div className="inline-form">
+                      <select
+                        className="select"
+                        aria-label={`Assign worker to observation ${Number(assessment.observationIndex) + 1}`}
+                        value={drafts[assessment._id] ?? ''}
+                        onChange={(event) => setDrafts((prev) => ({ ...prev, [assessment._id]: event.target.value }))}
+                        disabled={!workers.length}
+                      >
+                        <option value="">{workers.length ? 'Choose worker…' : 'No workers'}</option>
+                        {workers.map((worker) => (
+                          <option key={worker._id} value={worker._id}>{worker.code || worker.name || worker._id}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={!drafts[assessment._id] || busy === assessment._id}
+                        onClick={() => assignWorker(assessment)}
+                      >
+                        {assessment.workerId ? 'Reassign' : 'Assign'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="muted">No safety assessments recorded.</p>}
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h3 className="panel-title">Safety Alerts</h3>
+          <select className="select" value={alertSeverity} onChange={changeSeverity} aria-label="Filter alerts by severity">
+            <option value="">All severities</option>
+            {SEVERITIES.map((severity) => (
+              <option key={severity} value={severity}>{severity}</option>
+            ))}
+          </select>
+        </div>
+        {alerts.length ? (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Alert</th><th>Severity</th><th>Status</th><th>Seen</th>
+                  <th>Last seen</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>{alerts.map((alert) => (
+                <tr key={alert._id}>
+                  <td>
+                    {alert.title}
+                    {alert.workerCode ? <span className="muted"> · {alert.workerCode}</span> : null}
+                  </td>
+                  <td><RiskBadge level={alert.severity} /></td>
+                  <td><StatusBadge status={alert.status} /></td>
+                  <td>{alert.occurrences || 1}</td>
+                  <td>{alert.lastSeenAt ? new Date(alert.lastSeenAt).toLocaleString() : '—'}</td>
+                  <td>
+                    <div className="inline-form">
+                      {alert.status === 'Open' ? (
+                        <button type="button" className="btn btn-ghost" disabled={busy === alert._id} onClick={() => updateAlert(alert, 'Acknowledged')}>Acknowledge</button>
+                      ) : null}
+                      {alert.status !== 'Resolved' ? (
+                        <button type="button" className="btn btn-ghost" disabled={busy === alert._id} onClick={() => updateAlert(alert, 'Resolved')}>Resolve</button>
+                      ) : <span className="muted">Resolved</span>}
+                    </div>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p className="muted">No safety alerts recorded.</p>}
+      </section>
+    </div>
+  );
+}

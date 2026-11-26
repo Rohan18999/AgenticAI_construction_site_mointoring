@@ -1,0 +1,135 @@
+import axios from 'axios';
+
+const baseURL = import.meta.env.VITE_API_URL || '/api';
+
+export const api = axios.create({
+  baseURL,
+  timeout: 70_000,
+});
+
+function unwrap(response) {
+  return response.data;
+}
+
+export function errorMessage(error) {
+  if (error?.response?.data?.error) return error.response.data.error;
+  if (error?.response?.data?.detail) return error.response.data.detail;
+  if (error?.code === 'ERR_NETWORK') {
+    return 'Cannot reach the backend. Is the Node server running on port 4100?';
+  }
+  return error?.message || 'Something went wrong';
+}
+
+/* ---------------------------------------------------------------- health */
+export const getHealth = () => api.get('/health').then(unwrap);
+
+/* ----------------------------------------------------------------- sites */
+export const getSites = () => api.get('/sites').then(unwrap);
+export const getSite = (id) => api.get(`/sites/${id}`).then(unwrap);
+export const createSite = (payload) => api.post('/sites', payload).then(unwrap);
+export const updateSite = (id, payload) => api.put(`/sites/${id}`, payload).then(unwrap);
+export const deleteSite = (id) => api.delete(`/sites/${id}`).then(unwrap);
+
+/* ------------------------------------------------------------- monitoring */
+export function uploadAndAnalyze(siteId, file, onProgress) {
+  const form = new FormData();
+  form.append('siteId', siteId);
+  form.append('annotate', 'true');
+  form.append('image', file);
+  return api
+    .post('/monitoring/upload', form, {
+      onUploadProgress: (event) => {
+        if (!onProgress || !event.total) return;
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      },
+    })
+    .then(unwrap);
+}
+
+export const getImages = (params = {}) =>
+  api.get('/monitoring/images', { params }).then(unwrap);
+export const getImage = (id) => api.get(`/monitoring/images/${id}`).then(unwrap);
+
+/** Turn a stored relative path (original/uuid.jpg) into a served URL. */
+export function fileUrl(relativePath) {
+  if (!relativePath) return '';
+  if (/^https?:/i.test(relativePath)) return relativePath;
+  return `${baseURL.replace(/\/+$/, '')}/monitoring/files/${relativePath}`;
+}
+
+/* ---------------------------------------------------------------- hazards */
+export const getHazards = (params = {}) => api.get('/hazards', { params }).then(unwrap);
+export const getHazardsForSite = (siteId) =>
+  api.get(`/hazards/site/${siteId}`).then(unwrap);
+export const getHazard = (id) => api.get(`/hazards/${id}`).then(unwrap);
+export const updateHazardStatus = (id, status, reviewedBy = 'Supervisor') =>
+  api.patch(`/hazards/${id}/status`, { status, reviewedBy }).then(unwrap);
+
+/* -------------------------------------------------------------- dashboard */
+export const getOverview = () => api.get('/dashboard/overview').then(unwrap);
+export const getRiskDistribution = () =>
+  api.get('/dashboard/risk-distribution').then(unwrap);
+export const getCategoryDistribution = (siteId) =>
+  api.get('/dashboard/category-distribution', { params: siteId ? { siteId } : {} }).then(unwrap);
+export const getHazardTrends = (days = 30) =>
+  api.get('/dashboard/hazard-trends', { params: { days } }).then(unwrap);
+export const getSiteSummary = (siteId) =>
+  api.get('/dashboard/site-summary', { params: { siteId } }).then(unwrap);
+
+/* -------------------------------------------------------------- safety */
+export const getWorkers = (siteId) =>
+  api.get('/safety/workers', { params: siteId ? { siteId } : {} }).then(unwrap);
+export const createWorker = (payload) => api.post('/safety/workers', payload).then(unwrap);
+export const getSafetyAssessments = (params = {}) =>
+  api.get('/safety/assessments', { params }).then(unwrap);
+export const assignAssessmentWorker = (assessmentId, payload) =>
+  api.patch(`/safety/assessments/${assessmentId}/worker`, payload).then(unwrap);
+export const getSafetyAlerts = (params = {}) =>
+  api.get('/safety/alerts', { params }).then(unwrap);
+export const updateSafetyAlertStatus = (id, status, reviewedBy = 'Supervisor') =>
+  api.patch(`/safety/alerts/${id}/status`, { status, reviewedBy }).then(unwrap);
+export const getSafetyOverview = (siteId) =>
+  api.get('/dashboard/safety-overview', { params: siteId ? { siteId } : {} }).then(unwrap);
+export const getSafetyTrends = ({
+  days = 30,
+  weeks = 12,
+  granularity = 'day',
+  siteId,
+} = {}) =>
+  api
+    .get('/dashboard/safety-trends', {
+      params: { days, weeks, granularity, ...(siteId ? { siteId } : {}) },
+    })
+    .then(unwrap);
+
+export default {
+  api,
+  getHealth,
+  getSites,
+  getSite,
+  createSite,
+  updateSite,
+  deleteSite,
+  uploadAndAnalyze,
+  getImages,
+  getImage,
+  fileUrl,
+  getHazards,
+  getHazardsForSite,
+  getHazard,
+  updateHazardStatus,
+  getOverview,
+  getRiskDistribution,
+  getCategoryDistribution,
+  getHazardTrends,
+  getSiteSummary,
+  getWorkers,
+  createWorker,
+  getSafetyAssessments,
+  assignAssessmentWorker,
+  getSafetyAlerts,
+  updateSafetyAlertStatus,
+  getSafetyOverview,
+  getSafetyTrends,
+  errorMessage,
+};

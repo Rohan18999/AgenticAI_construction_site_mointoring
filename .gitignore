@@ -1,0 +1,20 @@
+node_modules/
+.venv/
+dist/
+coverage/
+.env
+*.log
+.DS_Store
+
+# Runtime uploads stay local; keep the directory structure.
+uploads/*
+!uploads/.gitkeep
+!uploads/original/
+!uploads/annotated/
+uploads/original/*
+uploads/annotated/*
+!uploads/original/.gitkeep
+!uploads/annotated/.gitkeep
+
+# Large model weights are not committed.
+ai-service/models/*.pt

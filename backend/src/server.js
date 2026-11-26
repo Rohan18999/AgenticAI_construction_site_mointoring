@@ -1,0 +1,38 @@
+import mongoose from 'mongoose';
+import config from './config/index.js';
+import { createApp } from './app.js';
+import logger from './utils/logger.js';
+import { ensureDirs } from './services/storage.js';
+
+async function main() {
+  await ensureDirs();
+  await mongoose.connect(config.mongodbUri, { serverSelectionTimeoutMS: 8000 });
+  logger.info('MongoDB connected', {
+    database: mongoose.connection.name,
+    host: mongoose.connection.host,
+  });
+
+  const app = createApp();
+  const server = app.listen(config.port, () => {
+    logger.info('Backend listening', {
+      url: `http://127.0.0.1:${config.port}`,
+      aiService: config.aiServiceUrl,
+      uploads: config.upload.dir,
+    });
+  });
+
+  const shutdown = async (signal) => {
+    logger.info('Shutting down', { signal });
+    server.close(async () => {
+      await mongoose.disconnect();
+      process.exit(0);
+    });
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((error) => {
+  logger.error('Fatal startup error', { message: error.message, stack: error.stack });
+  process.exit(1);
+});
