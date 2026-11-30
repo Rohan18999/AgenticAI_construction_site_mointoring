@@ -11,6 +11,12 @@ const EXTENSIONS = {
   'image/jpg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'video/x-msvideo': '.avi',
+  'video/x-matroska': '.mkv',
+  'video/m4v': '.m4v',
 };
 
 export async function ensureDirs() {

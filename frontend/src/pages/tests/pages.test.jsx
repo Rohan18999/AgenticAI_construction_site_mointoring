@@ -16,6 +16,8 @@ vi.mock('../../services/api.js', () => ({
   getImages: vi.fn(),
   getImage: vi.fn(),
   uploadAndAnalyze: vi.fn(),
+  uploadVideo: vi.fn(),
+  uploadMedia: vi.fn(),
   getHazards: vi.fn(),
   getHazard: vi.fn(),
   updateHazardStatus: vi.fn(),

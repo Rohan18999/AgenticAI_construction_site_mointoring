@@ -1,43 +1,136 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import Icon from './Icon.jsx';
 
-const links = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/sites', label: 'Sites' },
-  { to: '/monitoring', label: 'Image Monitoring' },
-  { to: '/hazards', label: 'Hazards' },
-  { to: '/safety', label: 'Safety Intelligence' },
+const GROUPS = [
+  {
+    label: 'Overview',
+    links: [{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true }],
+  },
+  {
+    label: 'Field operations',
+    links: [
+      { to: '/sites', label: 'Sites', icon: 'building' },
+      { to: '/monitoring', label: 'Media monitoring', icon: 'camera' },
+      { to: '/hazards', label: 'Hazards', icon: 'alert' },
+    ],
+  },
+  {
+    label: 'Intelligence',
+    links: [{ to: '/safety', label: 'Safety intelligence', icon: 'shield' }],
+  },
 ];
 
+const TITLES = {
+  '/': 'Risk overview',
+  '/sites': 'Construction sites',
+  '/monitoring': 'Media monitoring',
+  '/hazards': 'Hazard register',
+  '/safety': 'Safety intelligence',
+};
+
+function pageTitle(pathname) {
+  if (pathname.startsWith('/hazards/')) return 'Hazard detail';
+  return TITLES[pathname] || 'Risk overview';
+}
+
 export default function Layout() {
+  const [open, setOpen] = useState(false);
+  const location = useLocation();
+
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="brand-row">
+      <aside className={`sidebar${open ? ' is-open' : ''}`}>
+        <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
-            CRP
+            <Icon name="shield" size={20} />
           </div>
-          <h1 className="brand-title">Construction Risk Intelligence</h1>
-          <span className="milestone-chip">M2 · SAFETY INTELLIGENCE</span>
+          <div className="brand-copy">
+            <strong>Sentinel</strong>
+            <span>Construction risk intelligence</span>
+          </div>
+          <button
+            type="button"
+            className="icon-button sidebar-close"
+            onClick={() => setOpen(false)}
+            aria-label="Close navigation"
+          >
+            <Icon name="close" size={18} />
+          </button>
         </div>
-        <nav className="main-nav" aria-label="Primary">
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.end}
-              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-            >
-              {link.label}
-            </NavLink>
+
+        <nav className="sidebar-nav" aria-label="Primary">
+          {GROUPS.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <span className="nav-group-label">{group.label}</span>
+              {group.links.map((link) => (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.end}
+                  className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                  onClick={() => setOpen(false)}
+                >
+                  <Icon name={link.icon} size={18} />
+                  <span>{link.label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
-      </header>
-      <main className="app-main">
-        <Outlet />
-      </main>
-      <footer className="app-footer">
-        Milestone 2 · YOLOv8 perception → Safety + Site Risk Agents → MongoDB → React
-      </footer>
+
+        <div className="sidebar-footer">
+          <div className="system-status">
+            <span className="status-dot" aria-hidden="true" />
+            <div>
+              <strong>Perception service</strong>
+              <span>YOLOv8 · image &amp; video</span>
+            </div>
+          </div>
+          <div className="sidebar-meta">
+            <span>Milestones 1–2</span>
+            <span>v1.1</span>
+          </div>
+        </div>
+      </aside>
+
+      {open ? (
+        <button
+          type="button"
+          className="sidebar-scrim"
+          onClick={() => setOpen(false)}
+          aria-label="Close navigation"
+        />
+      ) : null}
+
+      <div className="app-frame">
+        <header className="topbar">
+          <button
+            type="button"
+            className="icon-button mobile-menu"
+            onClick={() => setOpen(true)}
+            aria-label="Open navigation"
+          >
+            <Icon name="menu" size={20} />
+          </button>
+          <div className="topbar-crumb">
+            <span>Platform</span>
+            <Icon name="chevronRight" size={14} />
+            <strong>{pageTitle(location.pathname)}</strong>
+          </div>
+          <div className="topbar-actions">
+            <span className="env-pill">
+              <span className="status-dot" aria-hidden="true" />
+              Live monitoring
+            </span>
+            <span className="milestone-chip">M2 · Safety</span>
+          </div>
+        </header>
+
+        <main className="app-main">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

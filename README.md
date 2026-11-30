@@ -1,18 +1,19 @@
 # Construction Safety & Risk Intelligence — Milestones 1–2
 
-AI-powered construction-site monitoring. Upload a site photo and the platform:
+AI-powered construction-site monitoring. Upload a site photo or video clip and the platform:
 
-1. detects people, PPE (worn and visibly missing), forklifts and site-condition hazards with a
-   custom-trained **YOLOv8s** model;
+1. detects people, PPE (worn and visibly missing), forklifts and site-condition hazards with
+   two custom-trained **YOLOv8** checkpoints — a 12-class PPE model and a dedicated
+   8-class site-condition/electrical model;
 2. runs a deterministic **Site Risk Agent** over the detections and scores every hazard as
    **Severity × Likelihood** (1–25) with an explainable rationale;
 3. runs a deterministic **Safety Agent** that associates PPE detections with individual workers,
    evaluates each site's PPE policy and distinguishes **violations** (explicit `no_*` evidence)
    from **unverified** items that were simply not visible;
-4. persists images, raw detections, hazard records, worker observations, repeat-violation
-   history and safety alerts in **MongoDB**;
-5. shows stats, charts, annotated evidence, worker assignment and alert review workflows in a
-   **React** dashboard.
+4. persists images/videos, raw detections, per-frame video evidence, hazard records, worker
+   observations, repeat-violation history and safety alerts in **MongoDB**;
+5. shows stats, charts, annotated evidence, video timelines, worker assignment and alert review
+   workflows in a **React** dashboard.
 
 This is the surviving dataset/checkpoint from `Downloads/constuction_site`, rebuilt as a
 faithful M1 flow and extended with the M2 Safety Agent and Safety Analytics.
@@ -27,9 +28,10 @@ faithful M1 flow and extended with the M2 Safety Agent and Safety Analytics.
 | --- | --- |
 | ![Hazards](docs/screenshots/hazards.png) | ![Hazard detail](docs/screenshots/hazard-detail.png) |
 
-The same amber-on-white visual language as the M1 presentation: uppercase card labels, raw
-detections in teal, confirmed hazards in red, and `S × L = score` shown on every row. The Safety
-Intelligence page uses the same language for PPE compliance, worker history and alerts.
+The interface uses a neutral slate canvas, navy navigation and a safety-blue accent. Raw
+detections are teal, confirmed PPE hazards red, site-condition hazards amber, and `S × L = score`
+is shown on every hazard row. The Safety Intelligence page uses the same system for PPE
+compliance, worker history and alerts.
 
 ---
 
@@ -40,12 +42,12 @@ React (Vite, port 5173)          presentation only
         │  REST + multipart
         ▼
 Node.js / Express (port 4100)    validation, dedupe, business rules, ALL Mongo writes
-        │  multipart (axios + form-data, 60s timeout)
+        │  multipart (axios + form-data, 60s image / 240s video timeout)
         ▼
 Python FastAPI (port 8000)       stateless perception only, no DB
         │
-        ▼
-YOLOv8s custom checkpoint        models/ppe_v1.pt (19 classes)
+        ├── YOLOv8 PPE checkpoint       models/ppe_v1.pt      (12 active classes)
+        └── YOLOv8 site-condition model models/env_v1.pt      (8 environment/electrical classes)
         │
         ├── Site Risk Agent      detections → scored hazard records
         └── Safety Agent         detections → worker PPE assessments → alerts
@@ -54,6 +56,12 @@ YOLOv8s custom checkpoint        models/ppe_v1.pt (19 classes)
 Why two backends? Python owns the ML stack (Ultralytics/PyTorch/OpenCV); Node owns REST,
 Mongoose, risk/safety rules and the public API. Browsers only ever talk to Node, so validation,
 rate limiting and the database cannot be bypassed.
+
+Why two checkpoints? The available PPE checkpoint only reliably detects its 12 PPE/machinery
+classes even though its metadata lists site-condition names. Rather than pretend those unused
+class slots work, the service runs a second, dedicated 8-class site-condition model alongside it
+and merges the detections. If `models/env_v1.pt` is absent, the service degrades gracefully to
+PPE-only and says so in `/health`.
 
 Perception ≠ judgement: FastAPI says “this box is 91% a `no_helmet`”; the Node Safety Agent
 decides whether that detection belongs to a specific worker and whether it constitutes a
@@ -89,11 +97,11 @@ cp .env.example .env
 npm run dev
 ```
 
-Open <http://localhost:5173>. Create a site, then upload an image from **Image Monitoring**.
-The application starts with an empty Atlas database — there is no seed data.
+Open <http://localhost:5173>. Create a site, then upload an image or video from **Media
+monitoring**. The application starts with an empty Atlas database — there is no seed data.
 
-The checkpoint lives at `ai-service/models/ppe_v1.pt`. It is not committed; see
-[`docs/model.md`](docs/model.md).
+The checkpoints live at `ai-service/models/ppe_v1.pt` and `ai-service/models/env_v1.pt`. They
+are not committed; see [`docs/model.md`](docs/model.md).
 
 ---
 
@@ -102,11 +110,13 @@ The checkpoint lives at `ai-service/models/ppe_v1.pt`. It is not committed; see
 ```
 ai-service/            FastAPI + Ultralytics perception service
   app/main.py            app factory, /health, /model-info
-  app/routers/analyze.py POST /analyze
-  app/services/detector.py validate → predict → annotate
-  app/services/model_manager.py load checkpoint once at startup
-  models/ppe_v1.pt      fine-tuned YOLOv8s checkpoint (19 classes)
-  tests/                6 pytest tests
+  app/routers/analyze.py POST /analyze and POST /analyze-video
+  app/services/detector.py validate → predict (PPE + env) → annotate
+  app/services/video.py   frame sampling → per-frame inference → track aggregation
+  app/services/model_manager.py load both checkpoints once at startup
+  models/ppe_v1.pt      fine-tuned YOLOv8 PPE checkpoint (12 active classes)
+  models/env_v1.pt      dedicated YOLOv8 site-condition checkpoint (8 classes)
+  tests/                8 pytest tests
 backend/               Node/Express API
   src/agents/siteRiskAgent.js      deterministic hazard agent
   src/agents/safetyAgent.js        deterministic worker PPE agent
@@ -126,6 +136,8 @@ backend/               Node/Express API
 frontend/              React + Vite dashboard
   src/pages/                       Dashboard, Sites, Monitoring, Hazards, HazardDetail, Safety
   src/components/BoundingBoxes.jsx letterbox-safe overlay of raw detections
+  src/components/VideoPlayer.jsx   video playback + nearest-sampled-frame overlay
+  src/components/Layout.jsx        application shell and navigation
   src/pages/tests/                 7 Vitest tests
 uploads/               original/ and annotated/ server-generated files
 docs/model.md          checkpoint, dataset and metric provenance
@@ -139,14 +151,18 @@ e2e_test.sh            scripted end-to-end check (M1 + M2)
 
 1. `POST /api/sites` creates the site that everything hangs off. Sites store a `requiredPpe`
    policy (defaults to helmet, vest, gloves, boots, goggles).
-2. `POST /api/monitoring/upload` (multipart field `image`, plus `siteId`) is rate-limited
-   (20/min) and read into memory by multer — never written to disk before validation.
-3. `validateFile()` checks MIME type, size (10 MB) and magic bytes.
+2. `POST /api/monitoring/upload` (multipart field `image`, plus `siteId`) or
+   `POST /api/monitoring/upload-video` (field `video`) is rate-limited (20/min) and read into
+   memory by multer — never written to disk before validation.
+3. `validateFile()` / `validateVideoFile()` check MIME type, size (10 MB image / 120 MB video)
+   and magic bytes.
 4. `sha256(buffer)` + `MonitoringImage.findOne({siteId,fileHash})` returns the existing
    analysis for a duplicate; the unique index `{siteId,fileHash}` is the concurrency backstop.
-5. The buffer is POSTed to FastAPI `/analyze`. FastAPI validates content-type/size, decodes with
-   OpenCV and runs `model.predict(conf=0.35, iou=0.45)`.
-6. Detections and the image dimensions return to Node.
+5. The buffer is POSTed to FastAPI `/analyze` or `/analyze-video`. FastAPI validates
+   content-type/size, decodes with OpenCV and runs both checkpoints (`conf=0.35` PPE /
+   `0.30` environment, `iou=0.45`). Videos are sampled to at most 24 frames, inferred per frame,
+   then aggregated into same-class IoU tracks with first/last-seen timestamps.
+6. Detections and the image dimensions (or video metadata + frames) return to Node.
 7. **Site Risk Agent** → `interpret()` maps missing-PPE and site-condition classes through
    `classRules` and runs the forklift–worker proximity rule. `riskScoring` computes **S × L**.
 8. **Safety Agent** → one-to-one PPE-to-worker association, evidence-based violation rules,
@@ -154,8 +170,9 @@ e2e_test.sh            scripted end-to-end check (M1 + M2)
 9. Records are persisted: hazards, worker observations, and one alert per
    `(assessment, violation type)` with occurrence tracking. All derived records are deleted if
    any persistence step fails, so a retry can never be blocked by orphans.
-10. The dashboard renders the original image with client-side boxes, raw detections and hazard
-    cards. Safety Intelligence renders compliance, worker history, alerts and daily/weekly trends.
+10. The dashboard renders the original image with client-side boxes (or a video player with the
+    nearest sampled-frame overlay), raw detections and hazard cards. Safety Intelligence renders
+    compliance, worker history, alerts and daily/weekly trends.
 
 ### Risk scoring (M1)
 
@@ -211,8 +228,9 @@ All endpoints under `/api`.
 | GET | `/health` | Service + Mongo + AI-service health |
 | POST/GET | `/sites` | Create / list (with per-site counts) |
 | GET/PUT/DELETE | `/sites/:id` | Detail / update (incl. `requiredPpe`) / cascade delete |
-| POST | `/monitoring/upload` | Rate-limited multipart upload → full pipeline |
-| GET | `/monitoring/images` | Paginated image listing (`siteId`, `page`, `limit`) |
+| POST | `/monitoring/upload` | Rate-limited multipart image upload → full pipeline |
+| POST | `/monitoring/upload-video` | Rate-limited multipart video upload → sampled-frame pipeline |
+| GET | `/monitoring/images` | Paginated media listing (`siteId`, `mediaType`, `page`, `limit`) |
 | GET | `/monitoring/images/:id` | Image detail + hazards + safety assessments/alerts |
 | GET | `/monitoring/files/:category/:filename` | Serve original/annotated file safely |
 | GET | `/hazards` | Filters: `status`, `riskLevel`, `category`, `siteId`, `q`, `minRisk`, `sort`, `page` |
@@ -232,7 +250,8 @@ All endpoints under `/api`.
 | GET | `/dashboard/hazard-trends?days=30` | Daily counts (`$dateToString`) |
 | GET | `/dashboard/site-summary?siteId=` | Site aggregation |
 
-AI service: `GET /health`, `GET /model-info`, `POST /analyze` (multipart `image`, form `annotate`).
+AI service: `GET /health`, `GET /model-info`, `POST /analyze` (multipart `image`, form
+`annotate`), `POST /analyze-video` (multipart `video`, form `annotate`).
 
 ---
 
@@ -242,7 +261,7 @@ AI service: `GET /health`, `GET /model-info`, `POST /analyze` (multipart `image`
 # Backend — 20 agent/scoring tests + 14 API integration tests (Atlas test DB)
 cd backend && npm test
 
-# AI service — 6 pytest tests (loads the real checkpoint)
+# AI service — 8 pytest tests (loads the real checkpoints)
 cd ai-service && ./.venv/bin/pytest -q
 
 # Frontend — 7 Vitest tests
@@ -256,7 +275,7 @@ The integration suite runs against an isolated `construction_risk_test` database
 Atlas cluster, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
 unless the database name contains `test`, so the development database is never touched.
 
-Totals: **20 agent/scoring + 14 API integration + 6 AI-service + 7 frontend = 47 tests**, plus
+Totals: **20 agent/scoring + 14 API integration + 8 AI-service + 7 frontend = 49 tests**, plus
 the scripted E2E below.
 
 ```bash
@@ -295,11 +314,12 @@ Indexes that matter for correctness:
 
 ## Scope boundaries
 
-Implemented (M1–M2): site management with PPE policy, upload + analysis, 19-class custom
-detection, rule-based Site Risk and Safety Agents, S×L scoring, hazard CRUD/status, worker
-register + observation assignment, repeat-violation escalation, evidence-based PPE alerts with
-occurrence tracking and review workflow, daily/weekly safety analytics, annotated images,
-idempotency, 47 automated tests + scripted E2E.
+Implemented (M1–M2): site management with PPE policy, image **and video** upload + analysis,
+dual-checkpoint detection (PPE + dedicated site-condition/electrical), rule-based Site Risk and
+Safety Agents, S×L scoring, hazard CRUD/status, worker register + observation assignment,
+repeat-violation escalation, evidence-based PPE alerts with occurrence tracking and review
+workflow, daily/weekly safety analytics, annotated media, idempotency, 49 automated tests +
+scripted E2E.
 
 Not implemented (deliberately): LLM/LangGraph agents, cross-image worker re-identification
 (tracking is manual assignment), Compliance/Insurance/Reporting agents, trip-hazard detection,

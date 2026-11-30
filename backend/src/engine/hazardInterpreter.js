@@ -67,6 +67,20 @@ export function isNearWorker(personBox, machineryBox, imageMeta = {}) {
   return Math.hypot(a.x - b.x, a.y - b.y) <= imageDiagonal * proximityRule.centerGapRatio;
 }
 
+/**
+ * Video detections carry temporal evidence. Copy it onto the hazard record so
+ * the UI can show "seen in 18/24 sampled frames" without pretending the model
+ * tracked the object continuously.
+ */
+function timingFields(detection) {
+  const fields = {};
+  for (const key of ['firstSeenSec', 'lastSeenSec', 'framesSeen', 'sampleFrames']) {
+    const value = Number(detection?.[key]);
+    if (Number.isFinite(value)) fields[key] = value;
+  }
+  return fields;
+}
+
 function baseHazard(rule, detection, extra = {}) {
   const { severity, likelihood, riskScore, riskLevel } = computeRisk(
     rule.severity,
@@ -81,6 +95,7 @@ function baseHazard(rule, detection, extra = {}) {
     classId: detection.classId ?? null,
     detectionConfidence: Number(detection.confidence) || 0,
     boundingBox: { ...detection.boundingBox },
+    ...timingFields(detection),
     severity,
     likelihood,
     riskScore,
@@ -176,6 +191,7 @@ export function interpret(detections = [], imageMeta = {}) {
         classId: machine.detection.classId ?? null,
         detectionConfidence: machineConfidence,
         boundingBox: { ...machine.detection.boundingBox },
+        ...timingFields(machine.detection),
         ...risk,
         status: 'Open',
         detectedAt: new Date(),

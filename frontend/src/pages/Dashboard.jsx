@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -28,15 +29,38 @@ import {
 import StatCard from '../components/StatCard.jsx';
 import { ErrorBlock, LoadingBlock, PageHeader } from '../components/Feedback.jsx';
 import { RiskBadge } from '../components/Badges.jsx';
+import Icon from '../components/Icon.jsx';
 
 const RISK_COLORS = {
-  Low: '#4f9d69',
-  Medium: '#d8af35',
-  High: '#e8873a',
-  Critical: '#d9534f',
+  Low: '#16a34a',
+  Medium: '#d97706',
+  High: '#ea580c',
+  Critical: '#dc2626',
 };
 
-const CATEGORY_COLORS = ['#4aa3df', '#e8a33d', '#4bb6a8', '#c184d6', '#d9534f', '#8a9a5b'];
+const CATEGORY_COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626', '#475569'];
+
+const TOOLTIP_STYLE = {
+  borderRadius: 10,
+  border: '1px solid #e2e8f0',
+  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
+  fontSize: 12,
+};
+
+function riskPosture(overview) {
+  if (!overview) return { label: 'Awaiting data', tone: 'neutral', score: 0 };
+  const weighted =
+    (overview.byRiskLevel?.Critical || 0) * 4 +
+    (overview.byRiskLevel?.High || 0) * 3 +
+    (overview.byRiskLevel?.Medium || 0) * 2 +
+    (overview.byRiskLevel?.Low || 0) * 1;
+  const total = weighted / Math.max(1, (overview.totalHazards || 0) * 4);
+  const score = Math.round(total * 100);
+  if (score >= 60) return { label: 'Elevated', tone: 'critical', score };
+  if (score >= 35) return { label: 'Guarded', tone: 'warning', score };
+  if (overview.totalHazards > 0) return { label: 'Controlled', tone: 'ok', score };
+  return { label: 'Baseline', tone: 'neutral', score: 0 };
+}
 
 export default function Dashboard() {
   const [overview, setOverview] = useState(null);
@@ -55,23 +79,16 @@ export default function Dashboard() {
     setLoading(true);
     setError('');
     try {
-      const [
-        overviewData,
-        distributionData,
-        trendData,
-        siteData,
-        categoryData,
-        safetyData,
-        alertData,
-      ] = await Promise.all([
-        getOverview(),
-        getRiskDistribution(),
-        getHazardTrends(30),
-        getSites(),
-        getCategoryDistribution(),
-        getSafetyOverview(),
-        getSafetyAlerts({ limit: 5, status: 'Open' }),
-      ]);
+      const [overviewData, distributionData, trendData, siteData, categoryData, safetyData, alertData] =
+        await Promise.all([
+          getOverview(),
+          getRiskDistribution(),
+          getHazardTrends(30),
+          getSites(),
+          getCategoryDistribution(),
+          getSafetyOverview(),
+          getSafetyAlerts({ limit: 5, status: 'Open' }),
+        ]);
       setOverview(overviewData);
       setDistribution(distributionData);
       setTrends(trendData);
@@ -108,62 +125,105 @@ export default function Dashboard() {
     };
   }, [siteId]);
 
-  if (loading) return <LoadingBlock label="Loading dashboard analytics…" />;
+  if (loading) return <LoadingBlock label="Loading risk analytics…" />;
   if (error && !overview) return <ErrorBlock message={error} onRetry={load} />;
 
   const pieData = distribution.filter((row) => row.count > 0);
-  const categoryData =
-    siteId && summary?.byCategory?.length ? summary.byCategory : categories;
+  const categoryData = siteId && summary?.byCategory?.length ? summary.byCategory : categories;
+  const posture = riskPosture(overview);
+  const trendData = trends.filter((row) => row.total > 0);
 
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        description="Live aggregation of analysed images, hazards and risk levels across every construction site."
+        eyebrow="Command center"
+        title="Risk overview"
+        description="Live aggregation of analysed media, rule-based hazards and worker safety across every site."
+        actions={
+          <Link to="/monitoring" className="btn btn-primary">
+            <Icon name="upload" size={16} /> Analyse media
+          </Link>
+        }
       />
+
+      <section className={`hero-strip tone-${posture.tone}`}>
+        <div className="hero-main">
+          <span className="hero-label">Project risk posture</span>
+          <div className="hero-score-row">
+            <span className="hero-score">{posture.score}</span>
+            <span className="hero-score-unit">/ 100</span>
+            <span className={`hero-state tone-${posture.tone}`}>{posture.label}</span>
+          </div>
+          <div className="hero-bar" aria-hidden="true">
+            <span style={{ width: `${Math.max(3, posture.score)}%` }} />
+          </div>
+          <p className="hero-note">
+            Weighted from open hazard severity across {overview?.totalHazards ?? 0} records. This is a
+            prioritisation indicator, not a prediction.
+          </p>
+        </div>
+        <div className="hero-side">
+          <div className="hero-side-item">
+            <span>Open hazards</span>
+            <strong>{overview?.openHazards ?? 0}</strong>
+          </div>
+          <div className="hero-side-item">
+            <span>Critical / high</span>
+            <strong>{overview?.criticalHigh ?? 0}</strong>
+          </div>
+          <div className="hero-side-item">
+            <span>PPE compliance</span>
+            <strong>{safetyOverview?.complianceRate ?? 0}%</strong>
+          </div>
+          <div className="hero-side-item">
+            <span>Open alerts</span>
+            <strong>{safetyOverview?.openAlerts ?? 0}</strong>
+          </div>
+        </div>
+      </section>
 
       <section className="stat-grid">
         <StatCard
           value={overview?.sites ?? 0}
-          label="Construction Sites"
-          hint="Registered in MongoDB"
+          label="Construction sites"
+          hint="Registered locations"
           testId="stat-sites"
         />
         <StatCard
           value={overview?.analyzedImages ?? 0}
-          label="Analyzed Images"
-          hint="via AI service"
+          label="Analysed media"
+          hint={`${overview?.analyzedVideos ?? 0} video analyses`}
           testId="stat-images"
         />
         <StatCard
           value={overview?.totalHazards ?? 0}
-          label="Total Hazards"
-          hint="Rule-based agent output"
+          label="Total hazards"
+          hint="Rule-agent output"
           testId="stat-hazards"
         />
         <StatCard
           value={overview?.openHazards ?? 0}
-          label="Open Hazards"
+          label="Open hazards"
           hint="Awaiting review"
           tone="warning"
           testId="stat-open"
         />
         <StatCard
           value={`${overview?.critical ?? 0} / ${overview?.high ?? 0}`}
-          label="Critical / High"
+          label="Critical / high"
           hint="Priority review"
           tone="critical"
           testId="stat-critical"
         />
         <StatCard
           value={`${safetyOverview?.complianceRate ?? 0}%`}
-          label="PPE Compliance"
+          label="PPE compliance"
           hint={`${safetyOverview?.observations ?? 0} worker observations`}
           testId="stat-compliance"
         />
         <StatCard
           value={safetyOverview?.openAlerts ?? 0}
-          label="Open Safety Alerts"
+          label="Open safety alerts"
           hint={`${safetyOverview?.repeatViolations ?? 0} repeated violations`}
           tone="critical"
           testId="stat-safety-alerts"
@@ -172,7 +232,10 @@ export default function Dashboard() {
 
       <section className="panel-grid two">
         <div className="panel">
-          <h3 className="panel-title">Risk Level Distribution</h3>
+          <div className="panel-heading">
+            <h3 className="panel-title">Risk level distribution</h3>
+            <span className="panel-count">{overview?.totalHazards ?? 0}</span>
+          </div>
           {pieData.length ? (
             <div className="chart-wrap">
               <ResponsiveContainer width="100%" height={280}>
@@ -181,9 +244,10 @@ export default function Dashboard() {
                     data={pieData}
                     dataKey="count"
                     nameKey="level"
-                    innerRadius={0}
-                    outerRadius={105}
-                    labelLine
+                    innerRadius={62}
+                    outerRadius={100}
+                    paddingAngle={2}
+                    labelLine={false}
                     label={({ count }) => count}
                     isAnimationActive={false}
                   >
@@ -191,59 +255,74 @@ export default function Dashboard() {
                       <Cell key={row.level} fill={RISK_COLORS[row.level]} />
                     ))}
                   </Pie>
-                  <Legend />
-                  <Tooltip />
+                  <Legend iconType="circle" iconSize={8} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="muted">No hazards recorded yet. Upload an image to begin.</p>
+            <p className="muted">No hazards recorded yet. Analyse media to begin.</p>
           )}
         </div>
 
         <div className="panel">
-          <h3 className="panel-title">Hazard Category Distribution</h3>
+          <div className="panel-heading">
+            <h3 className="panel-title">Hazard categories</h3>
+            <span className="panel-count">{categoryData.reduce((sum, row) => sum + row.count, 0)}</span>
+          </div>
           {categoryData.length ? (
             <div className="chart-wrap">
               <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={categoryData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="category" />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Bar dataKey="count" isAnimationActive={false}>
+                <BarChart data={categoryData} barSize={26}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef2f7" />
+                  <XAxis dataKey="category" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'rgba(37, 99, 235, 0.06)' }} />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]} isAnimationActive={false}>
                     {categoryData.map((row, index) => (
-                      <Cell key={row.category} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
+                      <Cell
+                        key={row.category}
+                        fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+                      />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="muted">Select a site below, or analyse images, to populate categories.</p>
+            <p className="muted">Analyse media or select a site to populate categories.</p>
           )}
         </div>
 
         <div className="panel">
-          <h3 className="panel-title">Hazard Detection Trends (Last 30 Days)</h3>
-          <div className="chart-wrap">
-            <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={trends}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Legend />
-                <Line type="monotone" dataKey="total" stroke="#4aa3df" name="total" dot={{ r: 3 }} isAnimationActive={false} />
-                <Line type="monotone" dataKey="critical" stroke="#d9534f" name="critical" dot={{ r: 3 }} isAnimationActive={false} />
-                <Line type="monotone" dataKey="high" stroke="#e8873a" name="high" dot={{ r: 3 }} isAnimationActive={false} />
-              </LineChart>
-            </ResponsiveContainer>
+          <div className="panel-heading">
+            <h3 className="panel-title">Detection trend</h3>
+            <span className="panel-count">30 days</span>
           </div>
+          {trendData.length ? (
+            <div className="chart-wrap">
+              <ResponsiveContainer width="100%" height={280}>
+                <LineChart data={trends}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef2f7" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={24} tickLine={false} axisLine={false} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
+                  <Legend iconType="circle" iconSize={8} />
+                  <Line type="monotone" dataKey="total" stroke="#2563eb" strokeWidth={2} name="Total" dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="critical" stroke="#dc2626" strokeWidth={2} name="Critical" dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="high" stroke="#ea580c" strokeWidth={2} name="High" dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="chart-empty">No hazards in the last 30 days.</div>
+          )}
         </div>
 
         <div className="panel">
-          <h3 className="panel-title">Site-wise Summary</h3>
+          <div className="panel-heading">
+            <h3 className="panel-title">Site-wise summary</h3>
+          </div>
           <select
             className="select wide"
             value={siteId}
@@ -259,7 +338,7 @@ export default function Dashboard() {
           </select>
 
           {!siteId ? (
-            <p className="muted">Select a site to view its aggregated risk summary.</p>
+            <p className="muted site-summary-empty">Select a site to view its aggregated risk summary.</p>
           ) : summary ? (
             <div className="site-summary">
               <div className="summary-row">
@@ -269,7 +348,7 @@ export default function Dashboard() {
               <div className="summary-stats">
                 <div>
                   <strong>{summary.images}</strong>
-                  <span>images</span>
+                  <span>media</span>
                 </div>
                 <div>
                   <strong>{summary.totalHazards}</strong>
@@ -295,7 +374,7 @@ export default function Dashboard() {
                 <ul className="mini-hazard-list">
                   {summary.recentHazards.map((hazard) => (
                     <li key={hazard._id}>
-                      <span>{hazard.hazardType}</span>
+                      <Link to={`/hazards/${hazard._id}`}>{hazard.hazardType}</Link>
                       <RiskBadge level={hazard.riskLevel} />
                     </li>
                   ))}
@@ -309,26 +388,33 @@ export default function Dashboard() {
           )}
         </div>
 
-        <div className="panel">
-          <h3 className="panel-title">Recent Safety Alerts</h3>
-          <p className="panel-note">
-            Latest unresolved worker PPE violations. Open Safety Intelligence for the full queue,
-            worker assignment and daily/weekly trends.
-          </p>
+        <div className="panel span-2">
+          <div className="panel-heading">
+            <h3 className="panel-title">Recent safety alerts</h3>
+            <Link to="/safety" className="text-link">
+              Full queue <Icon name="arrowRight" size={13} />
+            </Link>
+          </div>
           {safetyAlerts.length ? (
-            <ul className="mini-hazard-list">
+            <ul className="alert-list">
               {safetyAlerts.map((alert) => (
                 <li key={alert._id}>
-                  <span>
-                    {alert.title}
-                    {alert.workerCode ? ` · ${alert.workerCode}` : ''}
+                  <span className="alert-list-icon">
+                    <Icon name="alert" size={15} />
+                  </span>
+                  <span className="alert-list-body">
+                    <strong>{alert.title}</strong>
+                    <span className="muted">
+                      {alert.workerCode ? `${alert.workerCode} · ` : ''}
+                      {alert.lastSeenAt ? new Date(alert.lastSeenAt).toLocaleString() : 'No timestamp'}
+                    </span>
                   </span>
                   <RiskBadge level={alert.severity} />
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No open safety alerts. Upload an image to run the Safety Agent.</p>
+            <p className="muted">No open safety alerts. Analyse media to run the Safety Agent.</p>
           )}
         </div>
       </section>

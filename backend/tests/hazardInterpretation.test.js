@@ -115,6 +115,54 @@ describe('hazard interpretation', () => {
     ).toBe(false);
   });
 
+  test('exposed wiring becomes a Critical electrical hazard', () => {
+    const { hazards } = interpret([detection('exposed_wires', 0.88, box(100, 100, 380, 260))]);
+    expect(hazards).toHaveLength(1);
+    expect(hazards[0]).toMatchObject({
+      hazardType: 'Exposed Electrical Wiring',
+      category: 'electrical',
+      severity: 5,
+      likelihood: 5,
+      riskScore: 25,
+      riskLevel: 'Critical',
+    });
+  });
+
+  test('site-condition classes map to environment/housekeeping/structural rules', () => {
+    const { hazards, summary } = interpret([
+      detection('debris', 0.55, box(0, 0, 100, 100)),
+      detection('water_ponding', 0.55, box(120, 0, 220, 100)),
+      detection('exposed_rebar', 0.55, box(240, 0, 340, 100)),
+    ]);
+    const byType = Object.fromEntries(hazards.map((h) => [h.className, h]));
+    expect(byType.debris.category).toBe('housekeeping');
+    expect(byType.water_ponding.category).toBe('environment');
+    expect(byType.exposed_rebar.category).toBe('structural');
+    expect(byType.debris.riskScore).toBe(12);
+    expect(summary.ignoredClasses).toEqual([]);
+  });
+
+  test('video timing evidence is copied onto the hazard record', () => {
+    const { hazards } = interpret([
+      {
+        classId: 100,
+        className: 'exposed_wires',
+        confidence: 0.7,
+        boundingBox: box(10, 10, 90, 90),
+        firstSeenSec: 1.2,
+        lastSeenSec: 4.8,
+        framesSeen: 6,
+        sampleFrames: 12,
+      },
+    ]);
+    expect(hazards[0]).toMatchObject({
+      firstSeenSec: 1.2,
+      lastSeenSec: 4.8,
+      framesSeen: 6,
+      sampleFrames: 12,
+    });
+  });
+
   test('the agent attaches site, image, model and Open status metadata', () => {
     const result = runAgent(
       { detections: [detection('no_vest', 0.7, box(0, 0, 10, 10))], imageMeta: { width: 100, height: 100 } },

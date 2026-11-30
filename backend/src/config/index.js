@@ -30,13 +30,22 @@ export const config = {
   mongodbUri,
   aiServiceUrl: (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
   aiTimeoutMs: int(process.env.AI_TIMEOUT_MS, 60_000),
+  aiVideoTimeoutMs: int(process.env.AI_VIDEO_TIMEOUT_MS, 240_000),
   upload: {
     dir: path.resolve(backendRoot, process.env.UPLOAD_DIR || '../uploads'),
     maxBytes: int(process.env.MAX_UPLOAD_MB, 10) * 1024 * 1024,
+    maxVideoBytes: int(process.env.MAX_VIDEO_MB, 120) * 1024 * 1024,
     allowedTypes: list(process.env.ALLOWED_IMAGE_TYPES, [
       'image/jpeg',
       'image/png',
       'image/webp',
+    ]),
+    allowedVideoTypes: list(process.env.ALLOWED_VIDEO_TYPES, [
+      'video/mp4',
+      'video/webm',
+      'video/quicktime',
+      'video/x-msvideo',
+      'video/x-matroska',
     ]),
   },
   corsOrigins: list(process.env.CORS_ORIGIN, [

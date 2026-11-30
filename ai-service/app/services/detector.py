@@ -21,15 +21,28 @@ class InputError(Exception):
         self.status_code = status_code
 
 
-# BGR colours: hazard classes red, everything else teal.
-HAZARD_CLASSES = {
+# BGR colours: PPE violations red, site-condition hazards amber, everything
+# else teal.
+PPE_HAZARD_CLASSES = {
     "no_helmet",
     "no_vest",
     "no_gloves",
     "no_boots",
     "no_goggle",
 }
+ENV_HAZARD_CLASSES = {
+    "exposed_wires",
+    "debris",
+    "damped_surface",
+    "water_ponding",
+    "incomplete_finishes",
+    "rusted_steel",
+    "segregated_material",
+    "exposed_rebar",
+}
+HAZARD_CLASSES = PPE_HAZARD_CLASSES | ENV_HAZARD_CLASSES
 HAZARD_COLOR = (60, 60, 220)
+ENV_COLOR = (30, 150, 240)
 NEUTRAL_COLOR = (170, 190, 40)
 TEXT_COLOR = (255, 255, 255)
 
@@ -71,47 +84,94 @@ def validate(content_type: str | None, data: bytes) -> np.ndarray:
     return image
 
 
-def run_inference(image: np.ndarray, annotate_image: bool = True) -> dict[str, Any]:
-    """Run YOLO and return structured detections in original pixel coordinates."""
-    model = model_manager.get_model()
-    names = model_manager.get_names()
-
-    started = time.perf_counter()
+def _predict(
+    model,
+    image: np.ndarray,
+    names: dict[int, str],
+    *,
+    conf: float,
+    classes: list[int] | None,
+    class_id_offset: int = 0,
+) -> list[dict[str, Any]]:
     kwargs: dict[str, Any] = {
-        "conf": settings.conf_threshold,
+        "conf": conf,
         "iou": settings.iou_threshold,
         "max_det": settings.max_detections,
         "verbose": False,
     }
-    if settings.class_filter is not None:
-        kwargs["classes"] = settings.class_filter
+    if classes is not None:
+        kwargs["classes"] = classes
     if settings.device:
         kwargs["device"] = settings.device
 
     results = model.predict(image, **kwargs)
+    detections: list[dict[str, Any]] = []
+    if not results:
+        return detections
+
+    for box in results[0].boxes:
+        class_id = int(box.cls.item())
+        xyxy = [float(value) for value in box.xyxy[0].tolist()]
+        detections.append(
+            {
+                "classId": class_id + class_id_offset,
+                "className": names.get(class_id, str(class_id)),
+                "confidence": round(float(box.conf.item()), 4),
+                "boundingBox": {
+                    "x1": round(xyxy[0], 2),
+                    "y1": round(xyxy[1], 2),
+                    "x2": round(xyxy[2], 2),
+                    "y2": round(xyxy[3], 2),
+                },
+            }
+        )
+    return detections
+
+
+def run_inference(
+    image: np.ndarray,
+    annotate_image: bool = True,
+    *,
+    confidence: float | None = None,
+    include_environment: bool = True,
+) -> dict[str, Any]:
+    """Run the PPE model (and optional environment model) on one frame."""
+    started = time.perf_counter()
+
+    detections = _predict(
+        model_manager.get_model(),
+        image,
+        model_manager.get_names(),
+        conf=confidence if confidence is not None else settings.conf_threshold,
+        classes=settings.class_filter,
+    )
+
+    env_used = False
+    if include_environment and model_manager.is_env_loaded():
+        env_model = model_manager.get_env_model()
+        if env_model is not None:
+            detections.extend(
+                _predict(
+                    env_model,
+                    image,
+                    {
+                        idx - model_manager.ENV_CLASS_ID_OFFSET: name
+                        for idx, name in model_manager.get_env_names().items()
+                    },
+                    conf=settings.env_conf_threshold,
+                    classes=None,
+                    class_id_offset=model_manager.ENV_CLASS_ID_OFFSET,
+                )
+            )
+            env_used = True
+
+    detections.sort(key=lambda item: item["confidence"], reverse=True)
     elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
 
-    detections: list[dict[str, Any]] = []
-    annotated = None
-    if results:
-        result = results[0]
-        for box in result.boxes:
-            class_id = int(box.cls.item())
-            xyxy = [float(value) for value in box.xyxy[0].tolist()]
-            detections.append(
-                {
-                    "classId": class_id,
-                    "className": names.get(class_id, str(class_id)),
-                    "confidence": round(float(box.conf.item()), 4),
-                    "boundingBox": {
-                        "x1": round(xyxy[0], 2),
-                        "y1": round(xyxy[1], 2),
-                        "x2": round(xyxy[2], 2),
-                        "y2": round(xyxy[3], 2),
-                    },
-                }
-            )
-        annotated = annotate(image, detections, names) if annotate_image else None
+    annotated = annotate(image, detections) if annotate_image else None
+    version = settings.model_version
+    if env_used:
+        version = f"{settings.model_version} + {settings.env_model_version}"
 
     return {
         "detections": detections,
@@ -119,13 +179,15 @@ def run_inference(image: np.ndarray, annotate_image: bool = True) -> dict[str, A
         "inferenceMs": elapsed_ms,
         "width": int(image.shape[1]),
         "height": int(image.shape[0]),
-        "modelVersion": settings.model_version,
+        "modelVersion": version,
+        "models": {
+            "ppe": settings.model_version,
+            "environment": settings.env_model_version if env_used else None,
+        },
     }
 
 
-def annotate(
-    image: np.ndarray, detections: list[dict[str, Any]], names: dict[int, str]
-) -> str:
+def annotate(image: np.ndarray, detections: list[dict[str, Any]]) -> str:
     """Draw boxes + labels and return a base64 JPEG (no data-url prefix)."""
     canvas = image.copy()
     thickness = max(2, int(round(min(canvas.shape[:2]) / 400)))
@@ -133,8 +195,13 @@ def annotate(
     for det in detections:
         box = det["boundingBox"]
         x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))
-        is_hazard = str(det["className"]).lower() in HAZARD_CLASSES
-        color = HAZARD_COLOR if is_hazard else NEUTRAL_COLOR
+        class_name = str(det["className"]).lower()
+        if class_name in PPE_HAZARD_CLASSES:
+            color = HAZARD_COLOR
+        elif class_name in ENV_HAZARD_CLASSES:
+            color = ENV_COLOR
+        else:
+            color = NEUTRAL_COLOR
         cv2.rectangle(canvas, (x1, y1), (x2, y2), color, thickness)
 
         label = f"{det['className']} {det['confidence'] * 100:.1f}%"

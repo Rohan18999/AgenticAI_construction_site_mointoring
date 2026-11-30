@@ -1,12 +1,30 @@
 import { fileUrl } from '../services/api.js';
 
-const HAZARD_CLASSES = new Set([
+const PPE_HAZARD_CLASSES = new Set([
   'no_helmet',
   'no_vest',
   'no_gloves',
   'no_boots',
   'no_goggle',
 ]);
+
+const ENV_HAZARD_CLASSES = new Set([
+  'exposed_wires',
+  'debris',
+  'damped_surface',
+  'water_ponding',
+  'incomplete_finishes',
+  'rusted_steel',
+  'segregated_material',
+  'exposed_rebar',
+]);
+
+export function boxTone(className) {
+  const name = String(className || '').toLowerCase();
+  if (PPE_HAZARD_CLASSES.has(name)) return 'hazard';
+  if (ENV_HAZARD_CLASSES.has(name)) return 'env';
+  return 'neutral';
+}
 
 /**
  * Draw raw YOLO boxes over the original image. Coordinates are stored in the
@@ -37,11 +55,10 @@ export default function BoundingBoxes({ image, detections = [], alt = 'Construct
             const top = (box.y1 / height) * 100;
             const boxWidth = ((box.x2 - box.x1) / width) * 100;
             const boxHeight = ((box.y2 - box.y1) / height) * 100;
-            const hazard = HAZARD_CLASSES.has(String(det.className).toLowerCase());
             return (
               <div
                 key={`${det.className}-${index}`}
-                className={`bb-box ${hazard ? 'hazard' : 'neutral'}`}
+                className={`bb-box ${boxTone(det.className)}`}
                 style={{
                   left: `${left}%`,
                   top: `${top}%`,

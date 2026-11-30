@@ -11,6 +11,20 @@ const detectionSchema = new mongoose.Schema(
       x2: { type: Number, required: true },
       y2: { type: Number, required: true },
     },
+    // Present only for aggregated video tracks.
+    firstSeenSec: { type: Number, default: null },
+    lastSeenSec: { type: Number, default: null },
+    framesSeen: { type: Number, default: null },
+    sampleFrames: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
+const videoFrameSchema = new mongoose.Schema(
+  {
+    index: { type: Number, required: true },
+    timestampSec: { type: Number, required: true },
+    detections: { type: [detectionSchema], default: [] },
   },
   { _id: false },
 );
@@ -21,6 +35,12 @@ const monitoringImageSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
       required: true,
+      index: true,
+    },
+    mediaType: {
+      type: String,
+      enum: ['image', 'video'],
+      default: 'image',
       index: true,
     },
     fileHash: { type: String, required: true },
@@ -38,6 +58,14 @@ const monitoringImageSchema = new mongoose.Schema(
       index: true,
     },
     detections: { type: [detectionSchema], default: [] },
+    /** Per-frame detections for video evidence timelines (capped sample). */
+    videoFrames: { type: [videoFrameSchema], default: [] },
+    durationSec: { type: Number, default: 0 },
+    fps: { type: Number, default: 0 },
+    frameCount: { type: Number, default: 0 },
+    sampledFrames: { type: Number, default: 0 },
+    evidenceFrameIndex: { type: Number, default: null },
+    evidenceTimestampSec: { type: Number, default: null },
     hazardCount: { type: Number, default: 0 },
     modelVersion: { type: String, default: '' },
     inferenceMs: { type: Number, default: 0 },
@@ -49,6 +77,7 @@ const monitoringImageSchema = new mongoose.Schema(
 
 monitoringImageSchema.index({ siteId: 1, fileHash: 1 }, { unique: true });
 monitoringImageSchema.index({ createdAt: -1 });
+monitoringImageSchema.index({ siteId: 1, mediaType: 1, createdAt: -1 });
 
 export const MonitoringImage = mongoose.model('MonitoringImage', monitoringImageSchema);
 export default MonitoringImage;

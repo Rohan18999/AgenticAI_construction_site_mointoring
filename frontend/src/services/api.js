@@ -31,19 +31,35 @@ export const updateSite = (id, payload) => api.put(`/sites/${id}`, payload).then
 export const deleteSite = (id) => api.delete(`/sites/${id}`).then(unwrap);
 
 /* ------------------------------------------------------------- monitoring */
-export function uploadAndAnalyze(siteId, file, onProgress) {
+function uploadRequest(endpoint, field, siteId, file, onProgress) {
   const form = new FormData();
   form.append('siteId', siteId);
   form.append('annotate', 'true');
-  form.append('image', file);
+  form.append(field, file);
   return api
-    .post('/monitoring/upload', form, {
+    .post(endpoint, form, {
       onUploadProgress: (event) => {
         if (!onProgress || !event.total) return;
         onProgress(Math.round((event.loaded / event.total) * 100));
       },
     })
     .then(unwrap);
+}
+
+export function uploadAndAnalyze(siteId, file, onProgress) {
+  return uploadRequest('/monitoring/upload', 'image', siteId, file, onProgress);
+}
+
+export function uploadVideo(siteId, file, onProgress) {
+  return uploadRequest('/monitoring/upload-video', 'video', siteId, file, onProgress);
+}
+
+/** Route an image or a video to the correct multipart endpoint. */
+export function uploadMedia(siteId, file, onProgress) {
+  const isVideo = String(file?.type || '').startsWith('video/');
+  return isVideo
+    ? uploadVideo(siteId, file, onProgress)
+    : uploadAndAnalyze(siteId, file, onProgress);
 }
 
 export const getImages = (params = {}) =>
@@ -111,6 +127,8 @@ export default {
   updateSite,
   deleteSite,
   uploadAndAnalyze,
+  uploadVideo,
+  uploadMedia,
   getImages,
   getImage,
   fileUrl,

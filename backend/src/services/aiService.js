@@ -8,20 +8,27 @@ import logger from '../utils/logger.js';
  * Thin HTTP client around the stateless Python AI service.
  * Node never talks to YOLO directly; it only knows the /analyze contract.
  */
-export async function analyzeImage(buffer, mimetype, { annotate = true } = {}) {
+async function postMedia(endpoint, field, buffer, mimetype, options) {
+  const {
+    annotate = true,
+    timeoutMs = config.aiTimeoutMs,
+    maxBytes = config.upload.maxBytes,
+    label = 'image',
+  } = options;
+
   const form = new FormData();
-  form.append('image', buffer, {
-    filename: 'upload',
+  form.append(field, buffer, {
+    filename: field,
     contentType: mimetype,
   });
   form.append('annotate', String(annotate));
 
   try {
-    const response = await axios.post(`${config.aiServiceUrl}/analyze`, form, {
+    const response = await axios.post(`${config.aiServiceUrl}${endpoint}`, form, {
       headers: form.getHeaders(),
-      timeout: config.aiTimeoutMs,
-      maxBodyLength: config.upload.maxBytes * 2,
-      maxContentLength: config.upload.maxBytes * 4,
+      timeout: timeoutMs,
+      maxBodyLength: maxBytes * 2,
+      maxContentLength: maxBytes * 4,
       validateStatus: () => true,
     });
 
@@ -31,8 +38,8 @@ export async function analyzeImage(buffer, mimetype, { annotate = true } = {}) {
 
     const detail =
       response.data?.detail || response.data?.message || `HTTP ${response.status}`;
-    if (response.status === 413) throw ApiError.badRequest(`AI service rejected image: ${detail}`);
-    if (response.status === 415) throw ApiError.badRequest(`AI service rejected image type: ${detail}`);
+    if (response.status === 413) throw ApiError.badRequest(`AI service rejected ${label}: ${detail}`);
+    if (response.status === 415) throw ApiError.badRequest(`AI service rejected ${label} type: ${detail}`);
     if (response.status === 503) {
       throw ApiError.serviceUnavailable(`AI service unavailable: ${detail}`);
     }
@@ -47,15 +54,28 @@ export async function analyzeImage(buffer, mimetype, { annotate = true } = {}) {
       );
     }
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-      logger.error('AI service timeout', { timeoutMs: config.aiTimeoutMs });
+      logger.error('AI service timeout', { timeoutMs });
       throw ApiError.badGateway(
-        `AI service timed out after ${Math.round(config.aiTimeoutMs / 1000)}s`,
+        `AI service timed out after ${Math.round(timeoutMs / 1000)}s`,
       );
     }
 
     logger.error('AI service request failed', { message: error.message });
     throw ApiError.badGateway(`AI service unreachable or failed: ${error.message}`);
   }
+}
+
+export function analyzeImage(buffer, mimetype, { annotate = true } = {}) {
+  return postMedia('/analyze', 'image', buffer, mimetype, { annotate, label: 'image' });
+}
+
+export function analyzeVideo(buffer, mimetype, { annotate = true } = {}) {
+  return postMedia('/analyze-video', 'video', buffer, mimetype, {
+    annotate,
+    timeoutMs: config.aiVideoTimeoutMs,
+    maxBytes: config.upload.maxVideoBytes,
+    label: 'video',
+  });
 }
 
 export async function getHealth() {
@@ -70,4 +90,4 @@ export async function getHealth() {
   }
 }
 
-export default { analyzeImage, getHealth };
+export default { analyzeImage, analyzeVideo, getHealth };

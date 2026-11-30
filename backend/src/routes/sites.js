@@ -35,7 +35,13 @@ sitesRouter.get('/', async (req, res) => {
   const [counts, hazardCounts] = await Promise.all([
     MonitoringImage.aggregate([
       { $match: { status: 'Analyzed' } },
-      { $group: { _id: '$siteId', images: { $sum: 1 } } },
+      {
+        $group: {
+          _id: '$siteId',
+          images: { $sum: 1 },
+          videos: { $sum: { $cond: [{ $eq: ['$mediaType', 'video'] }, 1, 0] } },
+        },
+      },
     ]),
     Hazard.aggregate([
       {
@@ -52,6 +58,7 @@ sitesRouter.get('/', async (req, res) => {
   ]);
 
   const imageMap = new Map(counts.map((c) => [String(c._id), c.images]));
+  const videoMap = new Map(counts.map((c) => [String(c._id), c.videos]));
   const hazardMap = new Map(hazardCounts.map((c) => [String(c._id), c]));
 
   res.json(
@@ -61,6 +68,7 @@ sitesRouter.get('/', async (req, res) => {
       return {
         ...site.toObject(),
         imageCount: imageMap.get(id) || 0,
+        videoCount: videoMap.get(id) || 0,
         hazardCount: stats.hazards || 0,
         openHazards: stats.openHazards || 0,
         criticalHigh: stats.criticalHigh || 0,

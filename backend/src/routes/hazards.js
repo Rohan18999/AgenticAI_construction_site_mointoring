@@ -63,7 +63,10 @@ hazardsRouter.get('/', async (req, res) => {
   const [items, total] = await Promise.all([
     Hazard.find(filter)
       .populate('siteId', 'name location')
-      .populate('imageId', 'originalPath annotatedPath originalFilename width height')
+      .populate(
+        'imageId',
+        'originalPath annotatedPath originalFilename width height mediaType durationSec evidenceTimestampSec',
+      )
       .sort(sortSpec)
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum),
@@ -84,7 +87,10 @@ hazardsRouter.get('/site/:siteId', async (req, res) => {
     throw ApiError.badRequest('Invalid siteId');
   }
   const hazards = await Hazard.find({ siteId: req.params.siteId })
-    .populate('imageId', 'originalPath annotatedPath width height')
+    .populate(
+      'imageId',
+      'originalPath annotatedPath width height mediaType durationSec evidenceTimestampSec',
+    )
     .sort({ riskScore: -1, detectedAt: -1 });
   res.json({ items: hazards, total: hazards.length });
 });
@@ -94,7 +100,7 @@ hazardsRouter.get('/:id', async (req, res) => {
     .populate('siteId', 'name location description status')
     .populate(
       'imageId',
-      'originalPath annotatedPath originalFilename width height detections modelVersion createdAt',
+      'originalPath annotatedPath originalFilename width height mediaType durationSec evidenceTimestampSec videoFrames detections modelVersion createdAt',
     );
   if (!hazard) throw ApiError.notFound('Hazard not found');
   res.json(hazard);

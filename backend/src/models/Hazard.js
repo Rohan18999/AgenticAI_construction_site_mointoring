@@ -55,6 +55,11 @@ const hazardSchema = new mongoose.Schema(
       index: true,
     },
     rationale: { type: rationaleSchema, default: () => ({}) },
+    /** Video evidence timing (absent for still images). */
+    firstSeenSec: { type: Number, default: null },
+    lastSeenSec: { type: Number, default: null },
+    framesSeen: { type: Number, default: null },
+    sampleFrames: { type: Number, default: null },
     modelVersion: { type: String, default: '' },
     status: {
       type: String,

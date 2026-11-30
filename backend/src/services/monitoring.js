@@ -22,29 +22,75 @@ const MAGIC = [
     test: (b) =>
       b.slice(0, 4).toString('ascii') === 'RIFF' && b.slice(8, 12).toString('ascii') === 'WEBP',
   },
+  {
+    type: 'video/mp4',
+    test: (b) => b.slice(4, 8).toString('ascii') === 'ftyp',
+  },
+  {
+    type: 'video/m4v',
+    test: (b) => b.slice(4, 8).toString('ascii') === 'ftyp',
+  },
+  {
+    type: 'video/quicktime',
+    test: (b) => b.slice(4, 8).toString('ascii') === 'ftyp' && ['qt  ', 'moov'].includes(b.slice(8, 12).toString('ascii')),
+  },
+  {
+    type: 'video/webm',
+    test: (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3,
+  },
+  {
+    type: 'video/x-matroska',
+    test: (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3,
+  },
+  {
+    type: 'video/x-msvideo',
+    test: (b) => b.slice(0, 4).toString('ascii') === 'RIFF' && b.slice(8, 12).toString('ascii') === 'AVI ',
+  },
 ];
 
-export function validateFile(file) {
+const IMAGE_LABEL = 'image';
+const VIDEO_LABEL = 'video';
+
+export function isVideoMimetype(mimetype) {
+  return String(mimetype || '').startsWith('video/');
+}
+
+function validateMedia(file, kind) {
+  const isVideo = kind === VIDEO_LABEL;
+  const field = isVideo ? 'video' : 'image';
+  const allowed = isVideo ? config.upload.allowedVideoTypes : config.upload.allowedTypes;
+  const maxBytes = isVideo ? config.upload.maxVideoBytes : config.upload.maxBytes;
+
   if (!file || !file.buffer?.length) {
-    throw ApiError.badRequest('An image file is required (multipart field name: image)');
+    throw ApiError.badRequest(`A ${field} file is required (multipart field name: ${field})`);
   }
-  if (!config.upload.allowedTypes.includes(file.mimetype)) {
+  if (!allowed.includes(file.mimetype)) {
     throw ApiError.badRequest(
-      `Unsupported image type "${file.mimetype}". Allowed: ${config.upload.allowedTypes.join(', ')}`,
+      `Unsupported ${kind} type "${file.mimetype}". Allowed: ${allowed.join(', ')}`,
     );
   }
-  if (file.size > config.upload.maxBytes) {
+  if (file.size > maxBytes) {
     throw ApiError.badRequest(
-      `Image is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${
-        config.upload.maxBytes / 1024 / 1024
+      `${isVideo ? 'Video' : 'Image'} is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum is ${
+        maxBytes / 1024 / 1024
       } MB.`,
     );
   }
   const signatureOk = MAGIC.find((entry) => entry.type === file.mimetype)?.test(file.buffer);
   if (!signatureOk) {
-    throw ApiError.badRequest('File content does not match its declared image type');
+    throw ApiError.badRequest(
+      `File content does not match its declared ${kind} type`,
+    );
   }
   return true;
+}
+
+export function validateFile(file) {
+  return validateMedia(file, IMAGE_LABEL);
+}
+
+export function validateVideoFile(file) {
+  return validateMedia(file, VIDEO_LABEL);
 }
 
 function decodeAnnotated(annotatedImage) {
@@ -112,7 +158,8 @@ export function summariseAssessments(assessments = []) {
  * workers therefore keep distinct alerts, while re-processing the same
  * observation only bumps `occurrences`.
  */
-export async function persistSafetyAlerts(image, assessments) {  if (!assessments.length) return;
+export async function persistSafetyAlerts(image, assessments) {
+  if (!assessments.length) return;
 
   const now = new Date();
   const operations = [];
@@ -168,7 +215,9 @@ async function existingAnalysis(image, siteId) {
   return {
     image,
     siteId,
+    mediaType: image.mediaType || 'image',
     detections: image.detections,
+    frames: image.videoFrames || [],
     hazards,
     safety: {
       assessments,
@@ -183,9 +232,25 @@ async function existingAnalysis(image, siteId) {
   };
 }
 
+function mediaFields(analysis) {
+  return {
+    mediaType: analysis.mediaType || 'image',
+    width: analysis.width || 0,
+    height: analysis.height || 0,
+    durationSec: analysis.durationSec || 0,
+    fps: analysis.fps || 0,
+    frameCount: analysis.frameCount || 0,
+    sampledFrames: analysis.sampledFrames || 0,
+    evidenceFrameIndex: analysis.evidenceFrameIndex ?? null,
+    evidenceTimestampSec: analysis.evidenceTimestampSec ?? null,
+    videoFrames: analysis.frames || [],
+  };
+}
+
 /**
  * Full upload pipeline: validate -> dedupe -> AI -> agents -> persist.
  * Callers get either a fresh analysis or the existing one (idempotency).
+ * Handles still images and sampled-frame video analysis.
  * All derived records are cleaned up if any step fails, so a retry can never
  * be blocked by orphaned assessments or alerts.
  */
@@ -193,7 +258,10 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
   if (!site) site = await Site.findById(siteId);
   if (!site) throw ApiError.notFound('Site not found');
 
-  validateFile(file);
+  const isVideo = isVideoMimetype(file?.mimetype);
+  if (isVideo) validateVideoFile(file);
+  else validateFile(file);
+
   const fileHash = storage.sha256(file.buffer);
 
   const existing = await MonitoringImage.findOne({ siteId, fileHash });
@@ -213,6 +281,7 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
       originalFilename: file.originalname || '',
       mimetype: file.mimetype,
       size: file.size,
+      mediaType: isVideo ? 'video' : 'image',
       status: 'Analyzing',
     });
   } catch (error) {
@@ -228,7 +297,9 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
   let annotatedPath = '';
 
   try {
-    const analysis = await aiService.analyzeImage(file.buffer, file.mimetype, { annotated });
+    const analysis = isVideo
+      ? await aiService.analyzeVideo(file.buffer, file.mimetype, { annotate: annotated })
+      : await aiService.analyzeImage(file.buffer, file.mimetype, { annotate: annotated });
 
     const agentResult = runRiskAgent(
       {
@@ -284,9 +355,8 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
     await persistSafetyAlerts(image, assessments);
 
     image.set({
+      ...mediaFields(analysis),
       status: 'Analyzed',
-      width: analysis.width || 0,
-      height: analysis.height || 0,
       detections: analysis.detections || [],
       hazardCount: agentResult.hazards.length,
       modelVersion: analysis.modelVersion || '',
@@ -301,19 +371,23 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
     const hazards = await Hazard.find({ imageId: image._id }).sort({ riskScore: -1 });
     const safetyAlerts = await SafetyAlert.find({ imageId: image._id }).sort({ createdAt: -1 });
 
-    logger.info('Image analyzed', {
+    logger.info(isVideo ? 'Video analyzed' : 'Image analyzed', {
       imageId: image._id.toString(),
       siteId: site._id.toString(),
+      mediaType: image.mediaType,
       detections: image.detections.length,
       hazards: hazards.length,
       workers: assessments.length,
       violations: safetyResult.summary.violationCount,
+      sampledFrames: image.sampledFrames || 0,
     });
 
     return {
       image,
       siteId,
+      mediaType: image.mediaType,
       detections: image.detections,
+      frames: image.videoFrames,
       hazards,
       duplicated: false,
       agent: agentResult.summary,
@@ -338,7 +412,7 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
       analyzedAt: new Date(),
     });
     await image.save();
-    logger.error('Image analysis failed', {
+    logger.error('Media analysis failed', {
       imageId: image._id.toString(),
       error: error.message,
     });
@@ -346,13 +420,15 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
   }
 }
 
-export async function listImages({ siteId, page = 1, limit = 20 } = {}) {
-  const filter = siteId ? { siteId } : {};
+export async function listImages({ siteId, mediaType, page = 1, limit = 20 } = {}) {
+  const filter = {};
+  if (siteId) filter.siteId = siteId;
+  if (mediaType === 'image' || mediaType === 'video') filter.mediaType = mediaType;
   const skip = (Math.max(1, page) - 1) * limit;
   const [items, total] = await Promise.all([
     MonitoringImage.find(filter)
       .select(
-        'siteId originalFilename status width height hazardCount modelVersion inferenceMs originalPath annotatedPath createdAt analyzedAt error',
+        'siteId mediaType originalFilename status width height durationSec fps sampledFrames hazardCount modelVersion inferenceMs originalPath annotatedPath createdAt analyzedAt error',
       )
       .populate('siteId', 'name location')
       .sort({ createdAt: -1 })
@@ -365,7 +441,7 @@ export async function listImages({ siteId, page = 1, limit = 20 } = {}) {
 
 export async function getImage(id) {
   const image = await MonitoringImage.findById(id).populate('siteId', 'name location');
-  if (!image) throw ApiError.notFound('Monitoring image not found');
+  if (!image) throw ApiError.notFound('Monitoring media not found');
   const hazards = await Hazard.find({ imageId: image._id }).sort({ riskScore: -1 });
   const assessments = await SafetyAssessment.find({ imageId: image._id })
     .populate('workerId', 'name code')
@@ -373,6 +449,8 @@ export async function getImage(id) {
   const alerts = await SafetyAlert.find({ imageId: image._id }).sort({ createdAt: -1 });
   return {
     image,
+    mediaType: image.mediaType || 'image',
+    frames: image.videoFrames || [],
     hazards,
     safety: {
       assessments,
@@ -398,6 +476,8 @@ export async function deleteImagesForSite(siteId) {
 
 export default {
   validateFile,
+  validateVideoFile,
+  isVideoMimetype,
   summariseAssessments,
   persistSafetyAlerts,
   uploadAndAnalyze,

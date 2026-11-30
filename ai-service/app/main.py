@@ -24,8 +24,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Construction Risk AI Service",
-    version="1.0.0",
-    description="Milestone 1 perception layer: YOLOv8 PPE + machinery detection.",
+    version="1.1.0",
+    description="Perception layer: PPE detection, site-condition/electrical hazard detection, image and video analysis.",
     lifespan=lifespan,
 )
 
@@ -36,8 +36,8 @@ app.include_router(analyze_router)
 def root():
     return {
         "service": "construction-risk-ai",
-        "milestone": "M1",
-        "endpoints": ["/health", "/model-info", "/analyze"],
+        "milestone": "M1-M2",
+        "endpoints": ["/health", "/model-info", "/analyze", "/analyze-video"],
     }
 
 
@@ -54,18 +54,28 @@ def health():
 @app.get("/model-info")
 def model_info():
     names = model_manager.get_names()
+    env_names = model_manager.get_env_names()
     return {
         "modelVersion": settings.model_version,
         "task": "detect",
-        "architecture": "YOLOv8s (custom fine-tuned)",
+        "architecture": "YOLOv8 (custom fine-tuned)",
         "classCount": len(names),
         "classes": [{"id": idx, "name": name} for idx, name in sorted(names.items())],
         "allCheckpointClasses": [
             {"id": idx, "name": name}
             for idx, name in sorted(model_manager.get_all_names().items())
         ],
+        "environmentModel": {
+            "version": settings.env_model_version,
+            "loaded": model_manager.is_env_loaded(),
+            "classCount": len(env_names),
+            "classes": [
+                {"id": idx, "name": name} for idx, name in sorted(env_names.items())
+            ],
+        },
         "thresholds": {
             "confidence": settings.conf_threshold,
+            "environmentConfidence": settings.env_conf_threshold,
             "iou": settings.iou_threshold,
         },
         "documentedValidationMetrics": {
@@ -80,7 +90,11 @@ def model_info():
             "recall": 0.61857,
             "mAP50": 0.63968,
             "mAP50_95": 0.4308,
-            "note": "Embedded train_metrics for the integrated 19-class checkpoint.",
+            "note": "Embedded train_metrics for the integrated PPE checkpoint.",
+        },
+        "environmentCheckpoint": {
+            "note": "Dedicated site-condition/electrical detector trained on the Construction-OHMDJ dataset.",
+            "classes": sorted(set(env_names.values())),
         },
         "settings": settings.as_public_dict(),
     }

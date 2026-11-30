@@ -8,57 +8,88 @@ import { resolveFile } from '../services/storage.js';
 
 export const monitoringRouter = express.Router();
 
-const upload = multer({
+const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: config.upload.maxBytes, files: 1 },
 });
 
-function singleImage(req, res, next) {
-  upload.single('image')(req, res, (error) => {
-    if (!error) return next();
-    if (error.code === 'LIMIT_FILE_SIZE') {
-      return next(
-        ApiError.badRequest(
-          `Image is too large. Maximum is ${config.upload.maxBytes / 1024 / 1024} MB.`,
-        ),
-      );
-    }
-    if (error.code === 'LIMIT_UNEXPECTED_FILE') {
-      return next(ApiError.badRequest('Unexpected file field. Use the multipart field name "image".'));
-    }
-    return next(ApiError.badRequest(error.message));
+const videoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.upload.maxVideoBytes, files: 1 },
+});
+
+function wrapUpload(upload, field, label, maxBytes) {
+  return function handle(req, res, next) {
+    upload.single(field)(req, res, (error) => {
+      if (!error) return next();
+      if (error.code === 'LIMIT_FILE_SIZE') {
+        return next(
+          ApiError.badRequest(
+            `${label} is too large. Maximum is ${maxBytes / 1024 / 1024} MB.`,
+          ),
+        );
+      }
+      if (error.code === 'LIMIT_UNEXPECTED_FILE') {
+        return next(
+          ApiError.badRequest(`Unexpected file field. Use the multipart field name "${field}".`),
+        );
+      }
+      return next(ApiError.badRequest(error.message));
+    });
+  };
+}
+
+const singleImage = wrapUpload(imageUpload, 'image', 'Image', config.upload.maxBytes);
+const singleVideo = wrapUpload(videoUpload, 'video', 'Video', config.upload.maxVideoBytes);
+
+function respond(res, result) {
+  res.status(result.duplicated ? 200 : 201).json({
+    duplicated: result.duplicated,
+    mediaType: result.mediaType || result.image?.mediaType || 'image',
+    image: result.image,
+    detections: result.detections,
+    frames: result.frames || [],
+    hazards: result.hazards,
+    agent: result.agent,
+    safety: result.safety,
   });
 }
 
-monitoringRouter.post(
-  '/upload',
-  uploadRateLimit,
-  singleImage,
-  async (req, res) => {
-    const siteId = req.body?.siteId;
-    if (!siteId) throw ApiError.badRequest('siteId is required');
+monitoringRouter.post('/upload', uploadRateLimit, singleImage, async (req, res) => {
+  const siteId = req.body?.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
 
-    const result = await monitoring.uploadAndAnalyze({
-      siteId,
-      file: req.file,
-      annotated: req.body?.annotate !== 'false',
-    });
+  const result = await monitoring.uploadAndAnalyze({
+    siteId,
+    file: req.file,
+    annotated: req.body?.annotate !== 'false',
+  });
 
-    res.status(result.duplicated ? 200 : 201).json({
-      duplicated: result.duplicated,
-      image: result.image,
-      detections: result.detections,
-      hazards: result.hazards,
-      agent: result.agent,
-      safety: result.safety,
-    });
-  },
-);
+  respond(res, result);
+});
+
+monitoringRouter.post('/upload-video', uploadRateLimit, singleVideo, async (req, res) => {
+  const siteId = req.body?.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+
+  const result = await monitoring.uploadAndAnalyze({
+    siteId,
+    file: req.file,
+    annotated: req.body?.annotate !== 'false',
+  });
+
+  respond(res, result);
+});
 
 monitoringRouter.get('/images', async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
-  const result = await monitoring.listImages({ siteId: req.query.siteId, page, limit });
+  const result = await monitoring.listImages({
+    siteId: req.query.siteId,
+    mediaType: req.query.mediaType,
+    page,
+    limit,
+  });
   res.json(result);
 });
 

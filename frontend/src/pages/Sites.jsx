@@ -1,13 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  createSite,
-  deleteSite,
-  getSites,
-  updateSite,
-  errorMessage,
-} from '../services/api.js';
+import { createSite, deleteSite, getSites, updateSite, errorMessage } from '../services/api.js';
 import { ErrorBlock, EmptyBlock, LoadingBlock, PageHeader } from '../components/Feedback.jsx';
+import Icon from '../components/Icon.jsx';
 
 const EMPTY_FORM = { name: '', location: '', description: '', status: 'Active' };
 
@@ -19,6 +14,7 @@ export default function Sites() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const formRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,12 +71,17 @@ export default function Sites() {
       description: site.description || '',
       status: site.status || 'Active',
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
   }
 
   async function remove(site) {
     const confirmed = window.confirm(
-      `Delete "${site.name}"? Its images, hazards and stored files will be removed.`,
+      `Delete "${site.name}"? Its media, hazards and stored files will be removed.`,
     );
     if (!confirmed) return;
     try {
@@ -95,12 +96,32 @@ export default function Sites() {
   return (
     <div>
       <PageHeader
-        title="Construction Sites"
-        description="Every analysis is attached to a site. Creating a site is the first step before uploading images."
+        eyebrow="Portfolio"
+        title="Construction sites"
+        description="Every analysis is attached to a site. Sites also carry the PPE policy the Safety Agent evaluates against."
+        actions={
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              resetForm();
+              formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          >
+            <Icon name="plus" size={16} /> New site
+          </button>
+        }
       />
 
-      <section className="panel form-panel">
-        <h3 className="panel-title">{editingId ? 'Edit Site' : 'Add a Construction Site'}</h3>
+      <section className="panel form-panel" ref={formRef}>
+        <div className="panel-heading">
+          <h3 className="panel-title">{editingId ? 'Edit site' : 'Add a construction site'}</h3>
+          {editingId ? (
+            <button type="button" className="text-link" onClick={resetForm}>
+              Cancel editing
+            </button>
+          ) : null}
+        </div>
         <form className="site-form" onSubmit={submit}>
           <div className="site-form-row">
             <label>
@@ -109,7 +130,7 @@ export default function Sites() {
                 name="name"
                 value={form.name}
                 onChange={change}
-                placeholder="Enter site name"
+                placeholder="e.g. Riverside Tower — Phase 2"
                 maxLength={120}
                 required
               />
@@ -120,7 +141,7 @@ export default function Sites() {
                 name="location"
                 value={form.location}
                 onChange={change}
-                placeholder="Enter location"
+                placeholder="City, zone or plot reference"
                 maxLength={240}
               />
             </label>
@@ -140,9 +161,9 @@ export default function Sites() {
                 name="description"
                 value={form.description}
                 onChange={change}
-                placeholder="Describe the site, scope of work, machinery, access constraints…"
+                placeholder="Scope of work, machinery, access constraints and known risks…"
                 maxLength={1000}
-                rows={5}
+                rows={4}
               />
             </label>
             <small className="field-hint">{form.description.length}/1000 characters</small>
@@ -152,14 +173,7 @@ export default function Sites() {
               {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Create Site'}
             </button>
             {editingId ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(EMPTY_FORM);
-                }}
-              >
+              <button type="button" className="btn btn-ghost" onClick={resetForm}>
                 Cancel
               </button>
             ) : null}
@@ -174,7 +188,7 @@ export default function Sites() {
         <LoadingBlock label="Loading sites…" />
       ) : sites.length === 0 ? (
         <EmptyBlock title="No sites yet">
-          Create your first construction site above, then upload an image from Image Monitoring.
+          Create your first construction site above, then analyse media from Media monitoring.
         </EmptyBlock>
       ) : (
         <section className="site-grid">
@@ -185,17 +199,20 @@ export default function Sites() {
                   <h4>{site.name}</h4>
                   <p className="muted">{site.location || 'Location not specified'}</p>
                 </div>
-                <span className={`badge status-${site.status.toLowerCase()}`}>{site.status}</span>
+                <span className={`badge status-${site.status.toLowerCase()}`}>
+                  <span className="badge-dot" aria-hidden="true" />
+                  {site.status}
+                </span>
               </div>
               {site.description ? <p className="site-description">{site.description}</p> : null}
               <div className="site-metrics">
                 <div>
                   <strong>{site.imageCount || 0}</strong>
-                  <span>images</span>
+                  <span>media</span>
                 </div>
                 <div>
-                  <strong>{site.hazardCount || 0}</strong>
-                  <span>hazards</span>
+                  <strong>{site.videoCount || 0}</strong>
+                  <span>videos</span>
                 </div>
                 <div>
                   <strong>{site.openHazards || 0}</strong>
@@ -208,24 +225,16 @@ export default function Sites() {
               </div>
               <div className="site-actions">
                 <Link to={`/monitoring?siteId=${site._id}`} className="btn btn-small btn-primary">
-                  Upload image
+                  <Icon name="upload" size={14} /> Analyse
                 </Link>
                 <Link to={`/hazards?siteId=${site._id}`} className="btn btn-small btn-ghost">
-                  View hazards
+                  Hazards
                 </Link>
-                <button
-                  type="button"
-                  className="btn btn-small btn-ghost"
-                  onClick={() => startEdit(site)}
-                >
-                  Edit
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => startEdit(site)}>
+                  <Icon name="edit" size={14} /> Edit
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger"
-                  onClick={() => remove(site)}
-                >
-                  Delete
+                <button type="button" className="btn btn-small btn-danger" onClick={() => remove(site)}>
+                  <Icon name="trash" size={14} />
                 </button>
               </div>
             </article>

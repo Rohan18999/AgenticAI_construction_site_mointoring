@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { errorMessage, getHazard, updateHazardStatus } from '../services/api.js';
 import BoundingBoxes from '../components/BoundingBoxes.jsx';
-import { RiskBadge, StatusBadge } from '../components/Badges.jsx';
+import VideoPlayer from '../components/VideoPlayer.jsx';
+import { RiskBadge, StatusBadge, CategoryBadge } from '../components/Badges.jsx';
 import { ErrorBlock, LoadingBlock } from '../components/Feedback.jsx';
+import Icon from '../components/Icon.jsx';
 
 const STATUSES = ['Open', 'Acknowledged', 'In Progress', 'Resolved', 'Dismissed'];
 
@@ -57,16 +59,26 @@ export default function HazardDetail() {
 
   const image = hazard.imageId;
   const detections = image?.detections || [];
+  const isVideo = image?.mediaType === 'video';
+  const videoEvents =
+    isVideo && hazard.firstSeenSec != null
+      ? [{ time: hazard.firstSeenSec, label: hazard.hazardType, severity: hazard.riskLevel }]
+      : [];
 
   return (
     <div>
       <div className="breadcrumb">
-        <Link to="/hazards">← Hazard Management</Link>
+        <Link to="/hazards">
+          <Icon name="chevronLeft" size={14} /> Hazard register
+        </Link>
       </div>
 
       <div className="detail-head">
         <div>
-          <h2 className="page-title">{hazard.hazardType}</h2>
+          <div className="detail-title-row">
+            <h1 className="page-title">{hazard.hazardType}</h1>
+            <CategoryBadge category={hazard.category} />
+          </div>
           <p className="page-description">
             {hazard.siteId?.name || 'Unknown site'} · detected{' '}
             {new Date(hazard.detectedAt).toLocaleString()}
@@ -89,25 +101,78 @@ export default function HazardDetail() {
 
       <section className="detail-grid">
         <div className="panel">
-          <h3 className="panel-title">Evidence Image</h3>
+          <div className="panel-heading">
+            <h3 className="panel-title">Evidence</h3>
+            {isVideo ? <span className="badge media-video">Video</span> : null}
+          </div>
           {image ? (
-            <BoundingBoxes
-              image={image}
-              detections={detections}
-              alt={`Evidence for ${hazard.hazardType}`}
-            />
+            isVideo ? (
+              <VideoPlayer
+                image={image}
+                frames={image.videoFrames || []}
+                events={videoEvents}
+                alt={`Evidence for ${hazard.hazardType}`}
+              />
+            ) : (
+              <BoundingBoxes
+                image={image}
+                detections={detections}
+                alt={`Evidence for ${hazard.hazardType}`}
+              />
+            )
           ) : (
-            <p className="muted">The linked image is no longer available.</p>
+            <p className="muted">The linked media is no longer available.</p>
           )}
           <p className="image-meta">
-            Model: {hazard.modelVersion || image?.modelVersion || 'ppe_v1.pt'} · image record{' '}
-            {image?._id || '—'}
+            Model: {hazard.modelVersion || image?.modelVersion || 'ppe_v1.pt'}
+            {isVideo && hazard.firstSeenSec != null
+              ? ` · first seen ${hazard.firstSeenSec}s · ${hazard.framesSeen || 0}/${hazard.sampleFrames || 0} sampled frames`
+              : ''}{' '}
+            · media record {image?._id || '—'}
           </p>
         </div>
 
         <div className="detail-side">
           <div className="panel">
-            <h3 className="panel-title">Detection Evidence</h3>
+            <h3 className="panel-title">Risk assessment</h3>
+            <div className="factor-grid">
+              <div>
+                <span className="factor-label">Severity</span>
+                <strong data-testid="detail-severity">{hazard.severity}</strong>
+              </div>
+              <div>
+                <span className="factor-label">Likelihood</span>
+                <strong data-testid="detail-likelihood">{hazard.likelihood}</strong>
+              </div>
+              <div>
+                <span className="factor-label">Risk score</span>
+                <strong>{hazard.riskScore}/25</strong>
+              </div>
+              <div>
+                <span className="factor-label">Risk level</span>
+                <RiskBadge level={hazard.riskLevel} />
+              </div>
+            </div>
+            <p className="hazard-description">{hazard.description}</p>
+            <p className="hazard-recommendation">
+              <Icon name="arrowRight" size={14} /> {hazard.recommendation}
+            </p>
+            <div className="rationale">
+              <div>
+                <strong>Rationale</strong>
+                <span className="mono">{hazard.rationale?.rule}</span>
+              </div>
+              <p>{hazard.rationale?.note}</p>
+              <p className="muted">
+                Base S{hazard.rationale?.baseSeverity} × L{hazard.rationale?.baseLikelihood} ·
+                confidence modifier +{hazard.rationale?.confidenceModifier} · rules{' '}
+                {hazard.rationale?.ruleVersion}
+              </p>
+            </div>
+          </div>
+
+          <div className="panel">
+            <h3 className="panel-title">Detection evidence</h3>
             <dl className="detail-list">
               <div>
                 <dt>Detected class</dt>
@@ -132,48 +197,12 @@ export default function HazardDetail() {
               </div>
             </dl>
             <p className="panel-note">
-              Raw perception from the YOLO checkpoint. Confidence is model certainty, not risk.
+              Raw perception from the detection model. Confidence is model certainty, not risk.
             </p>
           </div>
 
           <div className="panel">
-            <h3 className="panel-title">Risk Assessment</h3>
-            <div className="factor-grid">
-              <div>
-                <span className="factor-label">Severity</span>
-                <strong data-testid="detail-severity">{hazard.severity}</strong>
-              </div>
-              <div>
-                <span className="factor-label">Likelihood</span>
-                <strong data-testid="detail-likelihood">{hazard.likelihood}</strong>
-              </div>
-              <div>
-                <span className="factor-label">Risk score</span>
-                <strong>{hazard.riskScore}/25</strong>
-              </div>
-              <div>
-                <span className="factor-label">Risk level</span>
-                <RiskBadge level={hazard.riskLevel} />
-              </div>
-            </div>
-            <p className="hazard-description">{hazard.description}</p>
-            <p className="hazard-recommendation">→ {hazard.recommendation}</p>
-            <div className="rationale">
-              <div>
-                <strong>Rationale</strong>
-                <span className="mono">{hazard.rationale?.rule}</span>
-              </div>
-              <p>{hazard.rationale?.note}</p>
-              <p className="muted">
-                Base S{hazard.rationale?.baseSeverity} × L{hazard.rationale?.baseLikelihood} ·
-                confidence modifier +{hazard.rationale?.confidenceModifier} · rules{' '}
-                {hazard.rationale?.ruleVersion}
-              </p>
-            </div>
-          </div>
-
-          <div className="panel">
-            <h3 className="panel-title">Review Workflow</h3>
+            <h3 className="panel-title">Review workflow</h3>
             <form className="status-form" onSubmit={saveStatus}>
               <label>
                 <span>Status</span>

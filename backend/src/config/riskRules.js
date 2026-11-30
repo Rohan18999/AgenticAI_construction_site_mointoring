@@ -1,5 +1,5 @@
 /**
- * Static, configurable risk knowledge base for Milestone 1.
+ * Static, configurable risk knowledge base for Milestones 1–2.
  *
  * The AI service only reports *perception* ("this region looks like a
  * no_helmet, 0.91"). Everything in this file is *judgement*: it turns a
@@ -10,7 +10,7 @@
  * Risk Score = Severity x Likelihood (1-25)
  */
 
-export const RULES_VERSION = 'm1-rules-v1';
+export const RULES_VERSION = 'm1-rules-v2';
 
 export const RISK_BANDS = [
   { level: 'Low', min: 1, max: 4 },
@@ -26,14 +26,15 @@ export const confidenceModifier = {
 };
 
 /**
- * Class rules keyed by the exact class names produced by ppe_v1.pt
- * (lookups are case-insensitive at interpretation time).
+ * Class rules keyed by the exact class names produced by the detection
+ * models (lookups are case-insensitive at interpretation time).
  *
  * Positive PPE classes (helmet, gloves, vest, boots, goggles) and the
  * `forklift` class deliberately have no rule here. They are recorded as
  * detections but do not become hazards on their own.
  */
 export const classRules = {
+  /* ------------------------------------------------------------- PPE */
   no_helmet: {
     hazardType: 'Missing Helmet',
     category: 'ppe',
@@ -84,6 +85,92 @@ export const classRules = {
     recommendation:
       'Issue safety goggles and reinforce eye-protection requirements for the task.',
   },
+
+  /* ------------------------------------------------------ electrical */
+  exposed_wires: {
+    hazardType: 'Exposed Electrical Wiring',
+    category: 'electrical',
+    severity: 5,
+    likelihood: 4,
+    description:
+      'Exposed, damaged or uninsulated wiring is visible. Contact or arcing can cause electrocution, burns or fire.',
+    recommendation:
+      'Isolate the circuit at the source, barricade the area, and have a licensed electrician make the connection safe before work resumes.',
+  },
+
+  /* ----------------------------------------------------- environment */
+  water_ponding: {
+    hazardType: 'Standing Water / Water Ponding',
+    category: 'environment',
+    severity: 4,
+    likelihood: 4,
+    description:
+      'Standing water is visible on the work surface. It creates slip, drowning and electrical-contact exposure, and can hide unstable ground.',
+    recommendation:
+      'Pump or drain the area, mark the boundary, and verify that no electrical equipment or cabling is energised near the water.',
+  },
+  damped_surface: {
+    hazardType: 'Damp / Slippery Surface',
+    category: 'environment',
+    severity: 3,
+    likelihood: 4,
+    description:
+      'The walking or working surface appears damp, increasing the risk of slips, trips and falls.',
+    recommendation:
+      'Remove the moisture, apply an anti-slip measure, and restrict access until the surface is safe.',
+  },
+  debris: {
+    hazardType: 'Debris Accumulation',
+    category: 'housekeeping',
+    severity: 3,
+    likelihood: 4,
+    description:
+      'Construction debris is present in the work area, creating trip, fall and struck-by exposure and blocking access routes.',
+    recommendation:
+      'Clear the debris to a designated waste area and maintain clear pedestrian and emergency access routes.',
+  },
+  segregated_material: {
+    hazardType: 'Unsecured / Segregated Material',
+    category: 'housekeeping',
+    severity: 2,
+    likelihood: 4,
+    description:
+      'Material appears stored or segregated without adequate securing, creating obstruction or material-handling exposure.',
+    recommendation:
+      'Store material in the designated laydown area, stack it securely and keep access routes clear.',
+  },
+
+  /* -------------------------------------------------------- structural */
+  incomplete_finishes: {
+    hazardType: 'Incomplete Finishes / Open Edge',
+    category: 'structural',
+    severity: 4,
+    likelihood: 3,
+    description:
+      'An incomplete construction finish is visible, which may indicate an unprotected edge, opening or fall exposure.',
+    recommendation:
+      'Install edge protection or covers, barricade the opening and verify the area before allowing access.',
+  },
+  rusted_steel: {
+    hazardType: 'Rusted Structural Steel',
+    category: 'structural',
+    severity: 3,
+    likelihood: 3,
+    description:
+      'Corroded steel is visible, which can reduce the capacity of temporary works or structural members.',
+    recommendation:
+      'Have the member assessed by a competent person, remove or replace compromised steel and record the inspection.',
+  },
+  exposed_rebar: {
+    hazardType: 'Exposed Rebar / Impalement Hazard',
+    category: 'structural',
+    severity: 4,
+    likelihood: 4,
+    description:
+      'Unprotected rebar is visible at working height, creating an impalement and laceration hazard.',
+    recommendation:
+      'Fit rebar caps or protective covers, barricade the area and brief workers on the impalement hazard.',
+  },
 };
 
 /**
@@ -115,6 +202,9 @@ export const personClasses = ['person'];
 /** Classes treated as heavy machinery for the proximity check. */
 export const machineryClasses = ['forklift'];
 
+/** Every category the rule engine can emit (used by UI filters). */
+export const hazardCategories = ['ppe', 'equipment', 'electrical', 'environment', 'housekeeping', 'structural'];
+
 export default {
   RULES_VERSION,
   RISK_BANDS,
@@ -123,4 +213,5 @@ export default {
   proximityRule,
   personClasses,
   machineryClasses,
+  hazardCategories,
 };

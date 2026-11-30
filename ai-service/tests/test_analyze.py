@@ -25,6 +25,18 @@ M1_CLASSES = {
     "forklift",
     "no_vest",
 }
+# Site-condition classes come from the dedicated environment checkpoint and
+# only appear when env_v1.pt is installed.
+ENV_CLASSES = {
+    "damped_surface",
+    "debris",
+    "exposed_rebar",
+    "exposed_wires",
+    "incomplete_finishes",
+    "rusted_steel",
+    "segregated_material",
+    "water_ponding",
+}
 
 
 @pytest.fixture(scope="module")
@@ -93,7 +105,55 @@ def test_real_inference_returns_structured_detections(client):
     assert isinstance(body["detections"], list)
     assert body["annotatedImage"]
     for det in body["detections"]:
-        assert det["className"] in M1_CLASSES
+        assert det["className"] in (M1_CLASSES | ENV_CLASSES)
         assert 0 < det["confidence"] <= 1
         box = det["boundingBox"]
         assert box["x2"] > box["x1"] and box["y2"] > box["y1"]
+
+
+def test_video_endpoint_samples_frames(client, tmp_path):
+    """Build a tiny AVI from the fixture and confirm frame aggregation works."""
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+
+    frame = cv2.imdecode(np.frombuffer(FIXTURE.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        pytest.skip("Could not decode fixture image")
+
+    path = tmp_path / "clip.avi"
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (frame.shape[1], frame.shape[0])
+    )
+    if not writer.isOpened():
+        pytest.skip("OpenCV video writer unavailable in this environment")
+    try:
+        for _ in range(10):
+            writer.write(frame)
+    finally:
+        writer.release()
+
+    response = client.post(
+        "/analyze-video",
+        files={"video": ("clip.avi", path.read_bytes(), "video/x-msvideo")},
+        data={"annotate": "true"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["mediaType"] == "video"
+    assert body["sampledFrames"] >= 1
+    assert body["durationSec"] > 0
+    assert isinstance(body["detections"], list)
+    assert isinstance(body["frames"], list)
+    for track in body["detections"]:
+        assert track["className"] in (M1_CLASSES | ENV_CLASSES)
+        assert track["framesSeen"] >= 1
+        assert track["firstSeenSec"] <= track["lastSeenSec"]
+
+
+def test_video_endpoint_rejects_image_content_type(client):
+    response = client.post(
+        "/analyze-video",
+        files={"video": ("clip.mp4", b"\x00\x00\x00\x18ftypmp42", "image/jpeg")},
+    )
+    assert response.status_code == 415
+    assert "video" in response.json()["detail"].lower()

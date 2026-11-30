@@ -226,11 +226,13 @@ dashboardRouter.get('/safety-trends', async (req, res) => {
 });
 
 dashboardRouter.get('/overview', async (req, res) => {
-  const [sites, totalImages, analyzedImages, totalHazards, openHazards, byRisk] =
+  const [sites, totalImages, analyzedImages, totalVideos, analyzedVideos, totalHazards, openHazards, byRisk] =
     await Promise.all([
       Site.countDocuments(),
       MonitoringImage.countDocuments(),
       MonitoringImage.countDocuments({ status: 'Analyzed' }),
+      MonitoringImage.countDocuments({ mediaType: 'video' }),
+      MonitoringImage.countDocuments({ status: 'Analyzed', mediaType: 'video' }),
       Hazard.countDocuments(),
       Hazard.countDocuments({ status: 'Open' }),
       Hazard.aggregate([{ $group: { _id: '$riskLevel', count: { $sum: 1 } } }]),
@@ -245,6 +247,8 @@ dashboardRouter.get('/overview', async (req, res) => {
     sites,
     totalImages,
     analyzedImages,
+    totalVideos,
+    analyzedVideos,
     totalHazards,
     openHazards,
     critical: risk.Critical,
