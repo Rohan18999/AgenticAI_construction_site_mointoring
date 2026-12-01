@@ -78,9 +78,32 @@ from Git, so each environment must download/train the checkpoint or supply it se
 The archive exported a training directory but no validation/test directories, so the script made a
 deterministic class-covered 80/10/10 split: 2,884 train, 360 validation and 360 held-out test
 images. The final checkpoint received 66 epochs in the initial run and 14 additional fine-tuning
-epochs from its last checkpoint after early stopping. On the held-out split it measured precision
-0.4618, recall 0.3963, mAP@50 0.3555 and mAP@50–95 0.1453. Per-class AP@50 was 0.304 for exposed
-wires, 0.372 for water ponding, 0.506 for debris and 0.196 for exposed rebar.
+epochs from its last checkpoint after early stopping. On the original held-out split it measured
+precision 0.4618, recall 0.3963, mAP@50 0.3555 and mAP@50–95 0.1453. Per-class AP@50 was 0.304 for
+exposed wires, 0.372 for water ponding, 0.506 for debris and 0.196 for exposed rebar.
+
+### Leakage audit and unbiased baseline
+
+The original 80/10/10 split did **not** eliminate near-duplicate leakage. Using a 16×16 average
+hash at Hamming distance ≤ 6, 135 of the 360 original test images (37.5%) share a near-duplicate
+component with the train/valid pool, because the source is a set of consecutive fisheye video
+frames. Metrics on the full original test split are therefore optimistic.
+
+`scripts/build_clean_environment_dataset.py` produces a leak-free comparison without touching the
+source export. It groups whole near-duplicate components, re-splits the original train+valid pool
+into `train` (2,920) / `valid` (324), and defines `test_clean` as the **225** original-test images
+whose component has no member in that pool. `test_v1` keeps all 360 original-test images for
+continuity. Both are evaluated by `scripts/evaluate_environment_model.py`.
+
+| Split | Images | Instances | P | R | mAP@50 | mAP@50–95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `test_clean` (unbiased) | 225 | 800 | 0.426 | 0.425 | 0.366 | 0.160 |
+| `test_v1` (original, leaked) | 360 | 1,279 | 0.462 | 0.396 | 0.356 | 0.145 |
+
+`test_clean` is the acceptance metric for V2. It is small and sparse for rare classes (3 rebar,
+13 ponding instances), so an independently sourced test set is still required before final sign-off.
+The full programme, data targets and training configuration are in `docs/env-v2-plan.md`; the
+annotation contract is in `docs/annotation-guide.md`.
 
 ## Inference
 
