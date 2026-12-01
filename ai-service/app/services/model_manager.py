@@ -32,6 +32,14 @@ ENV_NAME_MAP = {
     "rusted_steel": "rusted_steel",
     "segregated_material": "segregated_material",
     "water_ponding": "water_ponding",
+    # env_v2 classes
+    "tangled_cables": "tangled_cables",
+    "tangled_cable": "tangled_cables",
+    "tangled_wires": "tangled_cables",
+    "tangled_wire": "tangled_cables",
+    "exposed_panel_wiring": "exposed_panel_wiring",
+    "exposed_panel_wire": "exposed_panel_wiring",
+    "electrical_cabinet_open": "exposed_panel_wiring",
 }
 
 # Environment class ids start at 100 so they can never collide with the PPE

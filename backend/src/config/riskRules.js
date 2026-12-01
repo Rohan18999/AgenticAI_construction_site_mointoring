@@ -97,6 +97,26 @@ export const classRules = {
     recommendation:
       'Isolate the circuit at the source, barricade the area, and have a licensed electrician make the connection safe before work resumes.',
   },
+  tangled_cables: {
+    hazardType: 'Tangled Cables / Loose Cable Runs',
+    category: 'electrical',
+    severity: 3,
+    likelihood: 4,
+    description:
+      'A disordered pile or coil of cables is visible. The tangle creates trip and snag exposure, can pull equipment over, and hides damaged insulation.',
+    recommendation:
+      'Uncoil and route cables clear of walkways, support them off the ground, and inspect the run for damaged insulation before reuse.',
+  },
+  exposed_panel_wiring: {
+    hazardType: 'Open Electrical Panel / Exposed Panel Wiring',
+    category: 'electrical',
+    severity: 5,
+    likelihood: 4,
+    description:
+      'An electrical panel or distribution board is open or damaged, exposing energised conductors, busbars or terminals to contact.',
+    recommendation:
+      'Barricade the panel, restrict access to authorised persons, and have a licensed electrician isolate and re-secure the enclosure.',
+  },
 
   /* ----------------------------------------------------- environment */
   water_ponding: {

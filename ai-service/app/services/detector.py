@@ -39,6 +39,8 @@ ENV_HAZARD_CLASSES = {
     "rusted_steel",
     "segregated_material",
     "exposed_rebar",
+    "tangled_cables",
+    "exposed_panel_wiring",
 }
 HAZARD_CLASSES = PPE_HAZARD_CLASSES | ENV_HAZARD_CLASSES
 HAZARD_COLOR = (60, 60, 220)

@@ -17,6 +17,8 @@ const ENV_HAZARD_CLASSES = new Set([
   'rusted_steel',
   'segregated_material',
   'exposed_rebar',
+  'tangled_cables',
+  'exposed_panel_wiring',
 ]);
 
 export function boxTone(className) {

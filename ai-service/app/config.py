@@ -45,7 +45,15 @@ class Settings:
         # Site-condition classes are small/thin (wiring, rebar) or spread over a
         # wide shot, so they need a larger inference size than the PPE model.
         self.env_imgsz: int = _int("ENV_IMGSZ", 1280)
-        self.env_video_imgsz: int = _int("ENV_VIDEO_IMGSZ", 640)
+        # Video frames are downscaled to VIDEO_TARGET_WIDTH before inference, so
+        # the environment model was previously seeing ~640px across a whole
+        # site. Thin hazards (wiring, rebar) need more detail; 960 is the
+        # default and electrical monitoring can raise it to 1280.
+        self.env_video_imgsz: int = _int("ENV_VIDEO_IMGSZ", 960)
+        # Static site-condition hazards persist across sampled frames. Requiring
+        # a track to appear in at least this many frames suppresses one-frame
+        # false positives without affecting PPE detection.
+        self.env_video_min_frames: int = _int("ENV_VIDEO_MIN_FRAMES", 2)
 
         # ------------------------------------------------------- inference
         self.conf_threshold: float = _float("CONF_THRESHOLD", 0.35)
@@ -115,6 +123,7 @@ class Settings:
             "inferenceSize": self.imgsz,
             "environmentInferenceSize": self.env_imgsz,
             "environmentVideoInferenceSize": self.env_video_imgsz,
+            "environmentVideoMinFrames": self.env_video_min_frames,
             "iouThreshold": self.iou_threshold,
             "maxUploadMb": round(self.max_upload_bytes / (1024 * 1024), 2),
             "maxVideoMb": round(self.max_video_bytes / (1024 * 1024), 2),

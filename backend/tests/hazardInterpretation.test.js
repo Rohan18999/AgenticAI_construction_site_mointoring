@@ -38,6 +38,34 @@ describe('risk scoring matrix', () => {
   });
 });
 
+describe('env_v2 electrical classes', () => {
+  test('tangled_cables becomes a Medium electrical hazard at base confidence', () => {
+    const { hazards } = interpret([detection('tangled_cables', 0.55, box(0, 0, 100, 100))]);
+    expect(hazards).toHaveLength(1);
+    expect(hazards[0]).toMatchObject({
+      hazardType: 'Tangled Cables / Loose Cable Runs',
+      category: 'electrical',
+      severity: 3,
+      likelihood: 4,
+      riskScore: 12,
+      riskLevel: 'High',
+    });
+  });
+
+  test('exposed_panel_wiring is a Critical electrical hazard when confident', () => {
+    const { hazards } = interpret([detection('exposed_panel_wiring', 0.88, box(0, 0, 100, 100))]);
+    expect(hazards).toHaveLength(1);
+    expect(hazards[0]).toMatchObject({
+      hazardType: 'Open Electrical Panel / Exposed Panel Wiring',
+      category: 'electrical',
+      severity: 5,
+      likelihood: 5,
+      riskScore: 25,
+      riskLevel: 'Critical',
+    });
+  });
+});
+
 describe('hazard interpretation', () => {
   test('a high-confidence no_helmet becomes Critical via likelihood modifier', () => {
     const { hazards } = interpret([

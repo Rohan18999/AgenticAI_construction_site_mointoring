@@ -14,7 +14,7 @@ the programme can resume without re-deriving decisions.
 | 4 | Build leak-free grouped dataset, `data.yaml`, stats, visualisations | **Complete for 10 classes** |
 | 5 | Train V2 (YOLOv8s, 960/1024) and save `env_v2.pt` | **10-class MPS baseline running**; full GPU run still needed |
 | 6 | Evaluate V1 vs V2 on `test_clean` and `test_v1` | **Tooling complete**, waiting on V2 weights |
-| 7 | Video resolution / latency / track-persistence tuning | **Blocked** — depends on V2 accuracy |
+| 7 | Video resolution / latency / track-persistence tuning | **Implemented in service** (`ENV_VIDEO_IMGSZ=960`, `ENV_VIDEO_MIN_FRAMES=2`); end-to-end latency re-measurement waits on V2 |
 | 8 | Integrate `env_v2.pt` behind the dual-model service | **Blocked** — depends on Phase 5 |
 | 9 | Full M1/M2 regression + M1 report | **Ready to run** after Phase 8 |
 | 10 | M3 Compliance/Insurance foundation plan | **Draftable now** (see §7) |
@@ -206,12 +206,14 @@ impractical on MPS; the full run needs a CUDA host.
 
 Video (Phase 7), after V2 accuracy is known:
 
-- Raise env video inference from 640 to **960** by default; 1280 for
-  high-value electrical monitoring.
-- Require env tracks to persist **≥ 2 frames** before emitting a hazard.
+- **Done:** env video inference now defaults to **960** (`ENV_VIDEO_IMGSZ`);
+  set it to 1280 for high-value electrical monitoring.
+- **Done:** site-condition tracks must persist **≥ 2 sampled frames**
+  (`ENV_VIDEO_MIN_FRAMES`); PPE classes are never filtered. Single-frame
+  clips keep everything.
 - Keep `VIDEO_TARGET_WIDTH=1280` downscale; measure end-to-end latency at 960.
 - Re-check `electrical_power_pole_01/02` and the open-panel/tangled-cable samples;
-  the current 640 path misses `power_pole_01` after downscale.
+  the old 640 path missed `power_pole_01` after downscale.
 
 M3 foundation (Phase 10):
 

@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from app.config import settings
-from app.services import detector
+from app.services import detector, model_manager
 
 
 class VideoError(Exception):
@@ -117,6 +117,27 @@ def _track_detections(
         )
     result.sort(key=lambda item: item["confidence"], reverse=True)
     return result
+
+
+def _drop_transient_env_tracks(
+    tracks: list[dict[str, Any]], sample_count: int
+) -> list[dict[str, Any]]:
+    """Drop site-condition tracks seen in fewer than the configured frames.
+
+    PPE classes are instant hazards and are never filtered. Site-condition
+    hazards (debris, ponding, wiring) are static, so a real one stays in view
+    across the sampled frames while a one-frame flicker is usually a false
+    positive. Short clips with a single sampled frame keep everything.
+    """
+    minimum = settings.env_video_min_frames
+    if minimum <= 1 or sample_count < 2:
+        return tracks
+    return [
+        track
+        for track in tracks
+        if track["classId"] < model_manager.ENV_CLASS_ID_OFFSET
+        or track["framesSeen"] >= minimum
+    ]
 
 
 def _read_frame(cap: cv2.VideoCapture, index: int) -> np.ndarray | None:
@@ -259,6 +280,7 @@ def analyze_video(data: bytes, content_type: str, *, annotate_image: bool = True
             )
 
         tracks = _track_detections(frames, len(frames))
+        tracks = _drop_transient_env_tracks(tracks, len(frames))
         elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
 
         annotated = None

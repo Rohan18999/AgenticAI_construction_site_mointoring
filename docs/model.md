@@ -121,13 +121,24 @@ The thermal `aiadc/electrical-panel-ylezn` set was rejected: it is IR imagery, n
 `test_new` for the new classes. New-class data is still below the 600/500 targets, so V2 metrics
 from this build are a lower bound.
 
+The Node rule engine (`backend/src/config/riskRules.js`) and the frontend box colouring
+(`frontend/src/components/BoundingBoxes.jsx`) already understand both new class names, so a
+checkpoint that emits them produces electrical hazards without further integration work:
+
+| Class | Category | Severity × Likelihood |
+|---|---|---|
+| `tangled_cables` | electrical | 3 × 4 = 12 (High) |
+| `exposed_panel_wiring` | electrical | 5 × 4 = 20; 25 (Critical) at ≥80% confidence |
+
 ## Inference
 
 - Loaded once at FastAPI startup (`model_manager.load_model`), so reloading a model never
   restarts the Node API.
 - PPE model: `conf=0.35`, `imgsz=640`. Environment model: `conf=0.30`, `imgsz=1280` for still
-  images and `imgsz=640` for sampled video frames (thin wiring and wide site shots lose detail at
+  images and `imgsz=960` for sampled video frames (thin wiring and wide site shots lose detail at
   640). `iou=0.45` (NMS) and `max_det=300` apply to both.
+- Video tracking keeps site-condition hazards only when a track appears in at least
+  `ENV_VIDEO_MIN_FRAMES` (default 2) sampled frames; PPE detections are never filtered.
 - Class names always come from `model.names`, never from a hardcoded list.
 - OpenCV decodes the uploaded bytes; the annotated JPEG is drawn server-side and also stored.
 

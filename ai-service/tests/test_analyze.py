@@ -26,7 +26,7 @@ M1_CLASSES = {
     "no_vest",
 }
 # Site-condition classes come from the dedicated environment checkpoint and
-# only appear when env_v1.pt is installed.
+# only appear when env_v1.pt / env_v2.pt is installed.
 ENV_CLASSES = {
     "damped_surface",
     "debris",
@@ -36,6 +36,8 @@ ENV_CLASSES = {
     "rusted_steel",
     "segregated_material",
     "water_ponding",
+    "tangled_cables",
+    "exposed_panel_wiring",
 }
 
 
@@ -149,6 +151,56 @@ def test_video_endpoint_samples_frames(client, tmp_path):
         assert track["className"] in (M1_CLASSES | ENV_CLASSES)
         assert track["framesSeen"] >= 1
         assert track["firstSeenSec"] <= track["lastSeenSec"]
+
+
+def test_drops_transient_environment_tracks(monkeypatch):
+    """One-frame site-condition detections are treated as false positives."""
+    from app.services import model_manager, video
+
+    monkeypatch.setattr(settings, "env_video_min_frames", 2)
+    offset = model_manager.ENV_CLASS_ID_OFFSET
+    tracks = [
+        {"classId": offset + 1, "className": "debris", "framesSeen": 1},
+        {"classId": offset + 1, "className": "debris", "framesSeen": 2},
+        {"classId": 3, "className": "no_helmet", "framesSeen": 1},
+    ]
+
+    kept = video._drop_transient_env_tracks(tracks, sample_count=4)
+
+    assert [(t["className"], t["framesSeen"]) for t in kept] == [
+        ("debris", 2),
+        ("no_helmet", 1),
+    ]
+
+
+def test_transient_filter_keeps_everything_for_single_frame_clips(monkeypatch):
+    from app.services import model_manager, video
+
+    monkeypatch.setattr(settings, "env_video_min_frames", 2)
+    tracks = [
+        {
+            "classId": model_manager.ENV_CLASS_ID_OFFSET,
+            "className": "debris",
+            "framesSeen": 1,
+        }
+    ]
+
+    assert video._drop_transient_env_tracks(tracks, sample_count=1) == tracks
+
+
+def test_transient_filter_disabled_by_configuration(monkeypatch):
+    from app.services import model_manager, video
+
+    monkeypatch.setattr(settings, "env_video_min_frames", 1)
+    tracks = [
+        {
+            "classId": model_manager.ENV_CLASS_ID_OFFSET,
+            "className": "debris",
+            "framesSeen": 1,
+        }
+    ]
+
+    assert video._drop_transient_env_tracks(tracks, sample_count=4) == tracks
 
 
 def test_video_endpoint_rejects_image_content_type(client):
