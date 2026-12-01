@@ -105,6 +105,22 @@ continuity. Both are evaluated by `scripts/evaluate_environment_model.py`.
 The full programme, data targets and training configuration are in `docs/env-v2-plan.md`; the
 annotation contract is in `docs/annotation-guide.md`.
 
+## env_v2 dataset (10 classes)
+
+`scripts/build_env_v2_dataset.py` extends the clean 8-class split with two new classes sourced
+from CC BY 4.0 Roboflow Universe datasets:
+
+- `tangled_cables` (id 8): 239 train boxes from `tangled-wire/tangled-wires` and
+  `supriya-4gcwm/tangled-wires-ssg0z`.
+- `exposed_panel_wiring` (id 9): 143 train boxes from `gdp-51two/electrical-cabinet-w75lf`
+  (`Electrical-Cabinet-Open`), with closed cabinets kept as hard negatives.
+
+The thermal `aiadc/electrical-panel-ylezn` set was rejected: it is IR imagery, not RGB, and its
+`hotspot` class is not exposed panel wiring. The resulting `datasets/construction-ohmdj-v2/` has
+3,207 train / 371 valid images and three test yamls: `test_clean`, `test_v1`, and an independent
+`test_new` for the new classes. New-class data is still below the 600/500 targets, so V2 metrics
+from this build are a lower bound.
+
 ## Inference
 
 - Loaded once at FastAPI startup (`model_manager.load_model`), so reloading a model never

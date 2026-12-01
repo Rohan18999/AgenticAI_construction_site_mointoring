@@ -10,9 +10,9 @@ the programme can resume without re-deriving decisions.
 |---:|---|---|
 | 1 | Dataset audit (quality, geometry, leakage, class balance) | **Complete** |
 | 2 | Label repair, canonical taxonomy, annotation rubric | **Complete** (rubric in `docs/annotation-guide.md`) |
-| 3 | Collect/annotate `tangled_cables` + `exposed_panel_wiring` and hard negatives | **Blocked** — needs source data + annotation |
-| 4 | Build leak-free grouped dataset, `data.yaml`, stats, visualisations | **Complete for the existing 8 classes** (10-class build waits on Phase 3) |
-| 5 | Train V2 (YOLOv8s, 960/1024) and save `env_v2.pt` | **Tooling validated** — 1-epoch MPS smoke test passed; full run blocked on CUDA GPU |
+| 3 | Collect/annotate `tangled_cables` + `exposed_panel_wiring` and hard negatives | **Partially complete** — 239 tangled / 143 panel train boxes acquired from CC BY 4.0 sources; below target |
+| 4 | Build leak-free grouped dataset, `data.yaml`, stats, visualisations | **Complete for 10 classes** |
+| 5 | Train V2 (YOLOv8s, 960/1024) and save `env_v2.pt` | **10-class MPS baseline running**; full GPU run still needed |
 | 6 | Evaluate V1 vs V2 on `test_clean` and `test_v1` | **Tooling complete**, waiting on V2 weights |
 | 7 | Video resolution / latency / track-persistence tuning | **Blocked** — depends on V2 accuracy |
 | 8 | Integrate `env_v2.pt` behind the dual-model service | **Blocked** — depends on Phase 5 |
@@ -115,6 +115,43 @@ Rules:
 - Add the hard negatives listed in `docs/annotation-guide.md`.
 - For `debris` vs `segregated_material`, add boundary examples first; only merge
   if inter-annotator agreement stays below 0.8 after relabelling.
+
+### 5.1 New-class data actually acquired
+
+Sourced through the Roboflow API and reviewed visually before mapping:
+
+| Source | Class used | Train boxes | Role |
+|---|---|---:|---|
+| `tangled-wire/tangled-wires` v6 | `tangled-wires` | 209 | `tangled_cables`; `untangled-wires` kept as hard negatives |
+| `supriya-4gcwm/tangled-wires-ssg0z` v3 | `wires` (tangle scenes) | 30 | `tangled_cables` |
+| `gdp-51two/electrical-cabinet-w75lf` v2 | `Electrical-Cabinet-Open` | 143 | `exposed_panel_wiring`; closed cabinets kept as hard negatives |
+
+All three are **CC BY 4.0** and are attributed in the generated dataset stats and
+in `scripts/build_env_v2_dataset.py`.
+
+Rejected after visual review:
+
+- `aiadc/electrical-panel-ylezn` — **thermal IR**, not RGB; its `hotspot` class is
+  a thermal anomaly, not exposed wiring. Training it would not transfer to the
+  RGB upload path and would violate the "do not merge different hazards" rule.
+- `electrical_cabinet_open` frames with background-spanning boxes are filtered by
+  the box-quality gate (area > 0.8, aspect > 6 for tangles; area > 0.45,
+  aspect > 4 for cabinets).
+
+Build command:
+
+```bash
+cd ai-service
+./.venv/bin/python scripts/build_env_v2_dataset.py --overwrite
+```
+
+Output `datasets/construction-ohmdj-v2/`: 3,207 train / 371 valid images,
+10 classes, with `data.yaml` (test_clean), `data_test_v1.yaml` and
+`data_test_new.yaml` (independent new-class test: 36 images / 32 boxes).
+
+**Remaining gap:** 239 tangled and 143 panel boxes is roughly 40% and 29% of the
+600/500 targets. New-class metrics from this build are a lower bound, not a
+release candidate. More annotated data is still the critical input.
 
 ## 6. V2 training configuration (Phase 5)
 

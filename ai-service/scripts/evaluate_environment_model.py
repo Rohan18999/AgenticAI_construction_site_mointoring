@@ -33,6 +33,7 @@ DEFAULT_WEIGHTS = SERVICE_ROOT / "models" / "env_v1.pt"
 SPLITS = {
     "test_clean": "data.yaml",
     "test_v1": "data_test_v1.yaml",
+    "test_new": "data_test_new.yaml",
 }
 
 
@@ -52,10 +53,20 @@ def _per_class(metrics) -> list[dict]:
     ]
 
 
-def evaluate(weights: Path, data: Path, split: str, imgsz: int, device: str, conf: float) -> dict:
+def evaluate(
+    weights: Path, data: Path, split: str, imgsz: int, device: str, conf: float
+) -> dict | None:
     model = YOLO(str(weights))
+    yaml_path = data / SPLITS[split]
+    if not yaml_path.is_file():
+        print(f"Skipping {split}: {yaml_path.name} not found")
+        return None
+    # test_new labels use class ids 8/9; an 8-class checkpoint cannot score them.
+    if split == "test_new" and len(model.names) < 10:
+        print("Skipping test_new: checkpoint has fewer than 10 classes")
+        return None
     metrics = model.val(
-        data=str(data / SPLITS[split]),
+        data=str(yaml_path),
         split="test",
         imgsz=imgsz,
         device=device,
@@ -106,6 +117,7 @@ def main() -> None:
         split: evaluate(args.weights.resolve(), args.data.resolve(), split, args.imgsz, device, args.conf)
         for split in SPLITS
     }
+    reports = {split: report for split, report in reports.items() if report is not None}
 
     for report in reports.values():
         print_table(report)
