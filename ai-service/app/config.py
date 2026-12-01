@@ -42,9 +42,14 @@ class Settings:
         )
         self.env_model_version: str = os.getenv("ENV_MODEL_VERSION", "models/env_v1.pt")
         self.env_conf_threshold: float = _float("ENV_CONF_THRESHOLD", 0.30)
+        # Site-condition classes are small/thin (wiring, rebar) or spread over a
+        # wide shot, so they need a larger inference size than the PPE model.
+        self.env_imgsz: int = _int("ENV_IMGSZ", 1280)
+        self.env_video_imgsz: int = _int("ENV_VIDEO_IMGSZ", 640)
 
         # ------------------------------------------------------- inference
         self.conf_threshold: float = _float("CONF_THRESHOLD", 0.35)
+        self.imgsz: int = _int("IMGSZ", 640)
         self.iou_threshold: float = _float("IOU_THRESHOLD", 0.45)
         self.max_detections: int = _int("MAX_DETECTIONS", 300)
         self.min_width: int = _int("MIN_IMAGE_WIDTH", 50)
@@ -107,6 +112,9 @@ class Settings:
             "environmentModelVersion": self.env_model_version,
             "confThreshold": self.conf_threshold,
             "environmentConfThreshold": self.env_conf_threshold,
+            "inferenceSize": self.imgsz,
+            "environmentInferenceSize": self.env_imgsz,
+            "environmentVideoInferenceSize": self.env_video_imgsz,
             "iouThreshold": self.iou_threshold,
             "maxUploadMb": round(self.max_upload_bytes / (1024 * 1024), 2),
             "maxVideoMb": round(self.max_video_bytes / (1024 * 1024), 2),

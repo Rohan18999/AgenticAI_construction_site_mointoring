@@ -92,6 +92,7 @@ def _predict(
     conf: float,
     classes: list[int] | None,
     class_id_offset: int = 0,
+    imgsz: int | None = None,
 ) -> list[dict[str, Any]]:
     kwargs: dict[str, Any] = {
         "conf": conf,
@@ -99,6 +100,8 @@ def _predict(
         "max_det": settings.max_detections,
         "verbose": False,
     }
+    if imgsz:
+        kwargs["imgsz"] = imgsz
     if classes is not None:
         kwargs["classes"] = classes
     if settings.device:
@@ -134,6 +137,7 @@ def run_inference(
     *,
     confidence: float | None = None,
     include_environment: bool = True,
+    env_imgsz: int | None = None,
 ) -> dict[str, Any]:
     """Run the PPE model (and optional environment model) on one frame."""
     started = time.perf_counter()
@@ -144,6 +148,7 @@ def run_inference(
         model_manager.get_names(),
         conf=confidence if confidence is not None else settings.conf_threshold,
         classes=settings.class_filter,
+        imgsz=settings.imgsz,
     )
 
     env_used = False
@@ -161,6 +166,9 @@ def run_inference(
                     conf=settings.env_conf_threshold,
                     classes=None,
                     class_id_offset=model_manager.ENV_CLASS_ID_OFFSET,
+                    # Thin structures (wiring, rebar) and wide site shots need a
+                    # larger input than the PPE model; 640 loses them.
+                    imgsz=env_imgsz or settings.env_imgsz,
                 )
             )
             env_used = True

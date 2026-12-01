@@ -15,7 +15,7 @@ const STATES = {
 healthRouter.get('/', async (req, res) => {
   const dbState = STATES[mongoose.connection.readyState] || 'unknown';
   const ai = await getAiHealth();
-  const healthy = dbState === 'connected' && ai.status !== 'unreachable';
+  const healthy = dbState === 'connected' && ai.status === 'ok';
 
   res.status(healthy ? 200 : 503).json({
     status: healthy ? 'ok' : 'degraded',

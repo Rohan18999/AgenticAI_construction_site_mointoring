@@ -49,10 +49,11 @@ def test_health_reports_loaded_model(client):
     response = client.get("/health")
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "ok"
     assert body["loaded"] is True
     assert body["classCount"] == 12
     assert body["modelError"] is None
+    environment_loaded = body["environmentModel"]["loaded"]
+    assert body["status"] == ("ok" if environment_loaded else "degraded")
 
 
 def test_model_info_exposes_integrated_metrics(client):

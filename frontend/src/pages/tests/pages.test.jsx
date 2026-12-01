@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 vi.mock('../../services/api.js', () => ({
   getOverview: vi.fn(),
+  getHealth: vi.fn(),
   getRiskDistribution: vi.fn(),
   getCategoryDistribution: vi.fn(),
   getHazardTrends: vi.fn(),
@@ -84,6 +85,10 @@ const hazard = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getHealth.mockResolvedValue({
+    status: 'ok',
+    aiService: { environmentModel: { loaded: true, classCount: 8 } },
+  });
   api.getSites.mockResolvedValue([]);
   api.getHazardTrends.mockResolvedValue([]);
   api.getRiskDistribution.mockResolvedValue([]);
@@ -183,6 +188,104 @@ describe('site creation form', () => {
 });
 
 describe('analysis history', () => {
+  test('shows environment-model readiness and site-condition hazards', async () => {
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline', hazardCount: 0 }]);
+    api.getImages.mockResolvedValue({
+      items: [{ _id: 'image-env', status: 'Analyzed', createdAt: '2026-11-30T10:00:00.000Z' }],
+      total: 1,
+      page: 1,
+      pages: 1,
+    });
+    api.getImage.mockResolvedValue({
+      image: {
+        _id: 'image-env',
+        originalPath: 'original/site.jpg',
+        width: 640,
+        height: 640,
+        detections: [
+          {
+            classId: 103,
+            className: 'exposed_wires',
+            confidence: 0.332,
+            boundingBox: { x1: 10, y1: 20, x2: 30, y2: 60 },
+          },
+        ],
+        modelVersion: 'models/ppe_v1.pt + models/env_v1.pt',
+        inferenceMs: 120,
+      },
+      hazards: [
+        {
+          _id: 'hazard-env',
+          hazardType: 'Exposed Electrical Wiring',
+          category: 'electrical',
+          className: 'exposed_wires',
+          detectionConfidence: 0.332,
+          boundingBox: { x1: 10, y1: 20, x2: 30, y2: 60 },
+          severity: 5,
+          likelihood: 4,
+          riskScore: 20,
+          riskLevel: 'Critical',
+          status: 'Open',
+          recommendation: 'Isolate the circuit and barricade the area.',
+          description: 'Exposed wiring is visible.',
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <Monitoring />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('environment-model-status')).toHaveTextContent(
+      'Environment and electrical detection is ready',
+    );
+    expect(screen.getByTestId('environment-model-status')).toHaveTextContent('trained 8-class');
+    expect(await screen.findByText('Exposed Electrical Wiring')).toBeInTheDocument();
+    expect(screen.getByText('electrical', { selector: '.badge.category' })).toBeInTheDocument();
+    expect(screen.getByText(/models\/ppe_v1\.pt \+ models\/env_v1\.pt/)).toBeInTheDocument();
+  });
+
+  test('warns when the environment detector is not loaded', async () => {
+    api.getHealth.mockResolvedValue({
+      status: 'degraded',
+      aiService: { environmentModel: { loaded: false, classCount: 0 } },
+    });
+    api.getSites.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <Monitoring />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Environment and electrical detection is unavailable',
+    );
+    expect(screen.getByTestId('environment-model-status')).toHaveTextContent(
+      'hazards could be missed',
+    );
+  });
+
+  test('distinguishes an unreachable health check from a missing model', async () => {
+    api.getHealth.mockRejectedValue(new Error('Backend offline'));
+    api.getSites.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <Monitoring />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not verify environment detector readiness',
+    );
+    expect(screen.getByTestId('environment-model-status')).toHaveTextContent(
+      'Confirm the backend and AI services are running',
+    );
+  });
+
   test('keeps a long filename inside the history card', async () => {
     const filename = 'Gemini_Generated_Image_o7vr9lo7vr9lo7vr.png';
     api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline', hazardCount: 0 }]);

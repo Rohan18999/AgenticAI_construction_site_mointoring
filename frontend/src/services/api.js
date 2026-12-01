@@ -21,7 +21,10 @@ export function errorMessage(error) {
 }
 
 /* ---------------------------------------------------------------- health */
-export const getHealth = () => api.get('/health').then(unwrap);
+export const getHealth = () =>
+  api
+    .get('/health', { validateStatus: (status) => status === 200 || status === 503 })
+    .then(unwrap);
 
 /* ----------------------------------------------------------------- sites */
 export const getSites = () => api.get('/sites').then(unwrap);

@@ -33,14 +33,17 @@
 The deleted project also prepared a **v2-unified** dataset (19 classes, 12,088 / 1,911 / 1,417
 images) adding site-condition classes (`exposed_wires`, `debris`, `damped_surface`,
 `water_ponding`, `incomplete_finishes`, `rusted_steel`, `segregated_material`). Those seven
-classes are now enabled in M1 inference and mapped to deterministic hazard rules.
+classes were part of the earlier unified dataset. In the current inference pipeline, the primary
+checkpoint is filtered to PPE/machinery classes and site-condition inference runs through the
+separate environment checkpoint described below.
 
 ## Checkpoint
 
 `ai-service/models/ppe_v1.pt` is the integrated checkpoint supplied as `Downloads/last.pt`.
 It is a fine-tuned **YOLOv8s** detection model (imgsz 640, batch 16, 100-epoch schedule,
-patience 20) trained on the v2-unified data. It carries all 19 class names and the AI service
-exposes class ids 0–18 by default (`CLASS_FILTER=0-18`).
+patience 20) trained on the v2-unified data. It carries the historical unified class names, while
+the current AI service uses `CLASS_FILTER=0-11` for its primary PPE/machinery inference. The
+site-condition classes are handled by the separate environment checkpoint below.
 
 ### Metrics — two different sources, stated honestly
 
@@ -54,21 +57,63 @@ The 86.69 / 76.07 / 80.57 / 58.07 figures are the ones recorded in the M1 report
 The integrated checkpoint completed the recorded 100-epoch run and exposes its embedded
 validation metrics through the checkpoint metadata. This repository never invents a metric.
 
-If a PPE-only checkpoint is used again, set `CLASS_FILTER=0-11` to preserve the original
-12-class behavior.
+`CLASS_FILTER=0-11` is the current setting for the primary PPE/machinery model. Do not rely on
+the primary checkpoint's additional historical class names for environment detection.
+
+## M1 environment/electrical model
+
+The environment detector is trained separately from the PPE checkpoint using the public
+[Construction dataset by AIPoweredSafetyHazardandQualityAnomalyDetection](https://universe.roboflow.com/aipoweredsafetyhazardandqualityanomalydetection/construction-ohmdj).
+The Roboflow Universe page lists 3,604 object-detection images and a CC BY 4.0 license. Its
+eight exported labels are debris, damped surfaces, exposed rebar (exported as the typo
+`Exposed Rebers`), exposed wires, incomplete finishes, rusted steel, segregated material and water
+ponding.
+
+To download the dataset and train locally, configure `ROBOFLOW_API_KEY` in `ai-service/.env`,
+then follow the commands in the repository README. The training script uses `yolov8n.pt` as its
+pretrained starting point and saves `ai-service/models/env_v1.pt`; the existing AI service loads
+that file automatically on startup. Dataset files, training runs and model weights are excluded
+from Git, so each environment must download/train the checkpoint or supply it separately.
+
+The archive exported a training directory but no validation/test directories, so the script made a
+deterministic class-covered 80/10/10 split: 2,884 train, 360 validation and 360 held-out test
+images. The final checkpoint received 66 epochs in the initial run and 14 additional fine-tuning
+epochs from its last checkpoint after early stopping. On the held-out split it measured precision
+0.4618, recall 0.3963, mAP@50 0.3555 and mAP@50–95 0.1453. Per-class AP@50 was 0.304 for exposed
+wires, 0.372 for water ponding, 0.506 for debris and 0.196 for exposed rebar.
 
 ## Inference
 
 - Loaded once at FastAPI startup (`model_manager.load_model`), so reloading a model never
   restarts the Node API.
-- `conf=0.35`, `iou=0.45` (NMS), `max_det=300`, `imgsz=640` at the checkpoint's training size.
+- PPE model: `conf=0.35`, `imgsz=640`. Environment model: `conf=0.30`, `imgsz=1280` for still
+  images and `imgsz=640` for sampled video frames (thin wiring and wide site shots lose detail at
+  640). `iou=0.45` (NMS) and `max_det=300` apply to both.
 - Class names always come from `model.names`, never from a hardcoded list.
 - OpenCV decodes the uploaded bytes; the annotated JPEG is drawn server-side and also stored.
 
+## Verified behaviour on the six electrical/environment sample photos
+
+Run through the live FastAPI + Node + MongoDB pipeline with `ENV_IMGSZ=1280`:
+
+| Sample | Environment-model result |
+| --- | --- |
+| `electrical_power_pole_01.jpg` | `exposed_wires` 0.348 → **Exposed Electrical Wiring, S5×L4 = 20 (Critical)** |
+| `electrical_power_pole_02.jpg` | `exposed_wires` 0.374 → **Exposed Electrical Wiring, S5×L4 = 20 (Critical)** |
+| `electrical_open_panel_01.jpg` | no detection above 0.30 (in-panel wiring is outside the training domain) |
+| `electrical_tangled_wires_01.jpg` | no environment detection; PPE model emits a spurious `forklift` (creates no hazard) |
+| `electrical_tangled_wires_02.jpg` | no environment detection; PPE model emits a spurious `forklift` (creates no hazard) |
+| `environmental_flooded_site_01.jpg` | no `water_ponding` — the photo shows a worker pouring muddy water, not standing water |
+
+This is the honest deployment picture: overhead exposed wiring is detected, while in-panel wiring
+and extreme cable close-ups are outside the model's training distribution. The rule engine records
+only detections the model actually emits; it never fabricates an electrical hazard.
+
 ## Known limitations
 
-- No independent deployment-style test set — the 200-image validation split is the only
-  quantitative evidence.
+- The environment checkpoint has a held-out split from the same public dataset, not validation on
+  this project's deployment sites. The PPE checkpoint metrics above come from its recorded
+  validation data.
 - Class imbalance: positive PPE instances outnumber `no_*` and site-condition instances; many images are posed
   close-ups rather than CCTV-style wide shots.
 - `no_*` labels mean a **visible** body region without equipment; occlusion alone is not

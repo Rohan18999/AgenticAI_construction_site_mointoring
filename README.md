@@ -103,6 +103,21 @@ monitoring**. The application starts with an empty Atlas database — there is n
 The checkpoints live at `ai-service/models/ppe_v1.pt` and `ai-service/models/env_v1.pt`. They
 are not committed; see [`docs/model.md`](docs/model.md).
 
+To train the M1 environment/electrical checkpoint, add `ROBOFLOW_API_KEY` to
+`ai-service/.env` and run:
+
+```bash
+cd ai-service
+./.venv/bin/pip install -r requirements-training.txt
+./.venv/bin/python scripts/train_environment_model.py
+```
+
+The script downloads the CC BY 4.0 Construction-OHMDJ dataset, checks that all eight supported
+environment/electrical/structural classes (including exposed wires) are present, trains with MPS
+on supported Macs or CPU otherwise for up to 80 epochs by default, evaluates a held-out test split
+when available, and writes `models/env_v1.pt`. Restart the AI service after training so it loads
+the new checkpoint.
+
 ---
 
 ## Project layout

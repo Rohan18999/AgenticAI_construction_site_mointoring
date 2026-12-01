@@ -231,6 +231,7 @@ def analyze_video(data: bytes, content_type: str, *, annotate_image: bool = True
                 frame,
                 annotate_image=False,
                 confidence=settings.video_detection_conf,
+                env_imgsz=settings.env_video_imgsz,
             )
             timestamp = round(index / fps, 2)
             frames.append(

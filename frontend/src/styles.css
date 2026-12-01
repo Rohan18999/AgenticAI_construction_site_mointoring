@@ -1135,6 +1135,21 @@ select {
   border: 1px solid #c9edd7;
 }
 
+.notice-warning {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: #f3cdcd;
+}
+
+.model-readiness strong,
+.model-readiness span {
+  display: block;
+}
+
+.model-readiness strong {
+  margin-bottom: 3px;
+}
+
 .loading-block {
   display: flex;
   align-items: center;

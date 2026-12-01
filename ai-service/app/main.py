@@ -44,8 +44,9 @@ def root():
 @app.get("/health")
 def health():
     state = model_manager.health()
+    all_models_loaded = state["loaded"] and state["environmentModel"]["loaded"]
     return {
-        "status": "ok" if state["loaded"] else "degraded",
+        "status": "ok" if all_models_loaded else "degraded",
         "service": "construction-risk-ai",
         **state,
     }

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   errorMessage,
   fileUrl,
+  getHealth,
   getImage,
   getImages,
   getSites,
@@ -45,9 +46,29 @@ export default function Monitoring() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('');
+  const [modelReadiness, setModelReadiness] = useState({ status: 'checking', classCount: 0 });
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    getHealth()
+      .then((health) => {
+        if (!active) return;
+        const environmentModel = health.aiService?.environmentModel;
+        setModelReadiness({
+          status: environmentModel?.loaded ? 'ready' : 'unavailable',
+          classCount: Number(environmentModel?.classCount) || 0,
+        });
+      })
+      .catch(() => {
+        if (active) setModelReadiness({ status: 'unknown', classCount: 0 });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadImages = useCallback(async (selectedSite, filter = '') => {
     if (!selectedSite) {
@@ -272,6 +293,39 @@ export default function Monitoring() {
         {statusText ? <span className="status-text">{statusText}</span> : null}
       </section>
 
+      <div
+        className={`notice model-readiness${
+          modelReadiness.status === 'unavailable' || modelReadiness.status === 'unknown'
+            ? ' notice-warning'
+            : ''
+        }`}
+        role={
+          modelReadiness.status === 'unavailable' || modelReadiness.status === 'unknown'
+            ? 'alert'
+            : 'status'
+        }
+        data-testid="environment-model-status"
+      >
+        <strong>
+          {modelReadiness.status === 'ready'
+            ? 'Environment and electrical detection is ready'
+            : modelReadiness.status === 'checking'
+              ? 'Checking environment detector readiness…'
+              : modelReadiness.status === 'unknown'
+                ? 'Could not verify environment detector readiness'
+                : 'Environment and electrical detection is unavailable'}
+        </strong>
+        <span>
+          {modelReadiness.status === 'ready'
+            ? `Image and video analysis includes the trained ${modelReadiness.classCount}-class site-condition model alongside PPE detection.`
+            : modelReadiness.status === 'checking'
+              ? 'Checking the AI service status.'
+              : modelReadiness.status === 'unknown'
+                ? 'Could not reach the backend health check. Confirm the backend and AI services are running before relying on site-condition results.'
+                : 'PPE analysis may still run, but site-condition hazards could be missed. Start the AI service with ai-service/models/env_v1.pt available.'}
+        </span>
+      </div>
+
       {sites.length === 0 ? (
         <EmptyBlock title="Create a site first">
           Go to Sites, create a construction site, then return here to upload media.
@@ -308,6 +362,7 @@ export default function Monitoring() {
                     }`
                   : ''}
                 {summary.inferenceMs ? ` · ${summary.inferenceMs} ms inference` : ''}
+                {summary.model ? ` · Models: ${summary.model}` : ''}
               </p>
             ) : null}
           </div>
