@@ -38,19 +38,46 @@ SPLITS = {
 
 
 def _per_class(metrics) -> list[dict]:
+    """Per-class metrics for the classes actually labelled in the split.
+
+    Ultralytics indexes its metric arrays by *present* classes
+    (``ap_class_index``), not by the model's full class list. A 10-class
+    checkpoint evaluated on the 8-class ``test_clean`` split therefore has
+    8 metric rows; indexing by ``len(names)`` would raise ``IndexError``.
+    """
     box = metrics.box
     names = metrics.names
-    return [
-        {
-            "class_id": index,
-            "class": names[index],
-            "precision": float(box.p[index]),
-            "recall": float(box.r[index]),
-            "ap50": float(box.ap50[index]),
-            "ap50_95": float(box.ap[index]),
-        }
-        for index in range(len(names))
-    ]
+    rows = []
+    for index, class_id in enumerate(box.ap_class_index):
+        rows.append(
+            {
+                "class_id": int(class_id),
+                "class": names[int(class_id)],
+                "precision": float(box.p[index]),
+                "recall": float(box.r[index]),
+                "ap50": float(box.ap50[index]),
+                "ap50_95": float(box.ap[index]),
+            }
+        )
+    return rows
+
+
+def _count_images(yaml_path: Path) -> int:
+    """Count image files in the split's ``test`` directory."""
+    import yaml
+
+    config = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+    split_dir = config.get("test")
+    if not split_dir:
+        return 0
+    root = Path(config.get("path") or yaml_path.parent)
+    if not root.is_absolute():
+        root = (yaml_path.parent / root).resolve()
+    target = Path(split_dir)
+    if not target.is_absolute():
+        target = root / target
+    suffixes = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+    return sum(1 for item in target.iterdir() if item.suffix.lower() in suffixes) if target.is_dir() else 0
 
 
 def evaluate(
@@ -76,7 +103,8 @@ def evaluate(
     )
     summary = {
         "split": split,
-        "images": int(metrics.box.nc) if hasattr(metrics.box, "nc") else None,
+        "images": _count_images(yaml_path),
+        "classes_with_labels": int(metrics.box.nc) if hasattr(metrics.box, "nc") else None,
         "precision": float(metrics.box.mp),
         "recall": float(metrics.box.mr),
         "map50": float(metrics.box.map50),

@@ -12,7 +12,7 @@ the programme can resume without re-deriving decisions.
 | 2 | Label repair, canonical taxonomy, annotation rubric | **Complete** (rubric in `docs/annotation-guide.md`) |
 | 3 | Collect/annotate `tangled_cables` + `exposed_panel_wiring` and hard negatives | **Partially complete** — 239 tangled / 143 panel train boxes acquired from CC BY 4.0 sources; below target |
 | 4 | Build leak-free grouped dataset, `data.yaml`, stats, visualisations | **Complete for 10 classes** |
-| 5 | Train V2 (YOLOv8s, 960/1024) and save `env_v2.pt` | **10-class MPS baseline running**; full GPU run still needed |
+| 5 | Train V2 (YOLOv8s, 960/1024) and save `env_v2.pt` | **10-class MPS smoke run complete**; full CUDA run pending |
 | 6 | Evaluate V1 vs V2 on `test_clean` and `test_v1` | **Tooling complete**, waiting on V2 weights |
 | 7 | Video resolution / latency / track-persistence tuning | **Implemented in service** (`ENV_VIDEO_IMGSZ=960`, `ENV_VIDEO_MIN_FRAMES=2`); end-to-end latency re-measurement waits on V2 |
 | 8 | Integrate `env_v2.pt` behind the dual-model service | **Blocked** — depends on Phase 5 |
@@ -201,6 +201,21 @@ A 1-epoch smoke run on the M2 validated the pipeline end-to-end
 0.084/0.079, as expected for one epoch, and the `--install` gate correctly
 refused to copy it. Extrapolating, a 150-epoch `yolov8s` @ 960 run is
 impractical on MPS; the full run needs a CUDA host.
+
+### 6.1 Google Colab run
+
+Use [`ai-service/notebooks/train_env_v2_colab.ipynb`](../ai-service/notebooks/train_env_v2_colab.ipynb)
+with a CUDA runtime. The `construction-ohmdj-v2` dataset is about 4.8 GB and
+is gitignored; copy it to
+`MyDrive/construction-site-monitoring/construction-ohmdj-v2` before starting.
+The notebook stages it on Colab's temporary disk, repairs the dataset YAML
+root paths for that runtime, and writes persistent `last.pt`, `best.pt`, and
+`evaluation.json` files to `MyDrive/construction-site-monitoring/env-v2-checkpoints`.
+`last.pt` is synced every five completed epochs and used to resume after a
+runtime disconnect. The default batch size is 8 to fit common Colab GPUs; it
+can be adjusted in the notebook configuration cell. The notebook does not
+install the checkpoint automatically; inspect the metrics and promote it
+through the existing `--install` gate separately.
 
 ## 7. Video and M3 plan
 
