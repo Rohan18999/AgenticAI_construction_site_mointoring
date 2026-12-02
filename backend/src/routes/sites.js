@@ -5,6 +5,11 @@ import MonitoringImage from '../models/MonitoringImage.js';
 import SafetyAssessment from '../models/SafetyAssessment.js';
 import SafetyAlert from '../models/SafetyAlert.js';
 import Worker from '../models/Worker.js';
+import Incident from '../models/Incident.js';
+import InsurancePolicy from '../models/InsurancePolicy.js';
+import ComplianceAssessment from '../models/ComplianceAssessment.js';
+import ComplianceCheck from '../models/ComplianceCheck.js';
+import InsuranceCase from '../models/InsuranceCase.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../utils/logger.js';
 import { deleteImagesForSite } from '../services/monitoring.js';
@@ -131,6 +136,11 @@ sitesRouter.delete('/:id', async (req, res) => {
   await SafetyAlert.deleteMany({ siteId: site._id });
   await SafetyAssessment.deleteMany({ siteId: site._id });
   await Worker.deleteMany({ siteId: site._id });
+  await Incident.deleteMany({ siteId: site._id });
+  await InsurancePolicy.deleteMany({ siteId: site._id });
+  await ComplianceCheck.deleteMany({ siteId: site._id });
+  await ComplianceAssessment.deleteMany({ siteId: site._id });
+  await InsuranceCase.deleteMany({ siteId: site._id });
   await deleteImagesForSite(site._id);
   await site.deleteOne();
 

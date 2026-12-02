@@ -17,7 +17,10 @@ const GROUPS = [
   },
   {
     label: 'Intelligence',
-    links: [{ to: '/safety', label: 'Safety intelligence', icon: 'shield' }],
+    links: [
+      { to: '/safety', label: 'Safety intelligence', icon: 'shield' },
+      { to: '/compliance', label: 'Compliance & insurance', icon: 'clipboard' },
+    ],
   },
 ];
 
@@ -27,6 +30,7 @@ const TITLES = {
   '/monitoring': 'Media monitoring',
   '/hazards': 'Hazard register',
   '/safety': 'Safety intelligence',
+  '/compliance': 'Compliance & insurance',
 };
 
 function pageTitle(pathname) {
@@ -88,8 +92,8 @@ export default function Layout() {
             </div>
           </div>
           <div className="sidebar-meta">
-            <span>Milestones 1–2</span>
-            <span>v1.1</span>
+            <span>Milestones 1–3</span>
+            <span>v1.2</span>
           </div>
         </div>
       </aside>
@@ -123,7 +127,7 @@ export default function Layout() {
               <span className="status-dot" aria-hidden="true" />
               Live monitoring
             </span>
-            <span className="milestone-chip">M2 · Safety</span>
+            <span className="milestone-chip">M3 · Compliance</span>
           </div>
         </header>
 

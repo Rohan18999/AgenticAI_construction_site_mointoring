@@ -10,6 +10,7 @@ import monitoringRouter from './routes/monitoring.js';
 import hazardsRouter from './routes/hazards.js';
 import dashboardRouter from './routes/dashboard.js';
 import safetyRouter from './routes/safety.js';
+import complianceRouter from './routes/compliance.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 export function createApp() {
@@ -26,6 +27,7 @@ export function createApp() {
         return callback(new Error(`Origin ${origin} not allowed by CORS`));
       },
       credentials: false,
+      exposedHeaders: ['Content-Disposition'],
     }),
   );
   app.use(express.json({ limit: '1mb' }));
@@ -40,7 +42,7 @@ export function createApp() {
   app.get('/', (req, res) => {
     res.json({
       name: 'Construction Risk Intelligence API',
-      milestone: 'M2',
+      milestone: 'M3',
       docs: '/api/health',
     });
   });
@@ -52,6 +54,7 @@ export function createApp() {
   app.use('/api/hazards', hazardsRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/safety', safetyRouter);
+  app.use('/api/compliance', complianceRouter);
 
   app.use(notFound);
   app.use(errorHandler);

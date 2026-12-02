@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end M2 check:
-# site -> upload -> YOLO -> Site Risk Agent + Safety Agent -> Mongo -> analytics -> review.
+# End-to-end M3 check:
+# site -> upload -> YOLO -> Site Risk + Safety Agents -> Mongo -> analytics -> review
+#      -> Compliance Agent + Insurance Agent -> report.
 # Requires the AI service (8000), backend (4100) and MongoDB to be running.
 set -euo pipefail
 
@@ -30,7 +31,7 @@ pass "backend + MongoDB + AI model are healthy"
 
 step "2. Create a site"
 site="$(curl -fsS -X POST "$BASE_URL/sites" -H 'Content-Type: application/json' \
-  -d "{\"name\":\"E2E M2 Site $(date +%s)\",\"location\":\"Hyderabad\",\"description\":\"Automated M2 E2E run\"}")"
+  -d "{\"name\":\"E2E M3 Site $(date +%s)\",\"location\":\"Hyderabad\",\"description\":\"Automated M3 E2E run\"}")"
 SITE_ID="$(json_get "$site" "d['_id']")"
 [[ -n "$SITE_ID" ]] || fail "site creation returned no id"
 pass "site $SITE_ID created"
@@ -147,7 +148,42 @@ summary="$(curl -fsS "$BASE_URL/dashboard/site-summary?siteId=$SITE_ID")"
 [[ "$(json_get "$summary" "d['site']['id']")" == "$SITE_ID" ]] || fail "site summary mismatch"
 pass "overview=$(json_get "$overview" "d['totalHazards']") hazards, distribution=$(json_get "$distribution" "len(d)") bands, trends=30 days"
 
-step "13. Site cascade delete removes safety data too"
+step "13. Compliance + Insurance assessment (M3)"
+incident="$(curl -fsS -X POST "$BASE_URL/compliance/incidents" -H 'Content-Type: application/json' \
+  -d "{\"siteId\":\"$SITE_ID\",\"incidentType\":\"Near miss\",\"severity\":\"High\",\"reportedBy\":\"E2E Supervisor\",\"description\":\"Material fell near a walkway.\"}")"
+INCIDENT_ID="$(json_get "$incident" "d['_id']")"
+policy="$(curl -fsS -X PUT "$BASE_URL/compliance/policy" -H 'Content-Type: application/json' \
+  -d "{\"siteId\":\"$SITE_ID\",\"insurer\":\"E2E Insurance\",\"policyNumber\":\"E2E-POL-1\",\"coverageLimit\":5000000,\"currency\":\"INR\",\"validFrom\":\"2026-01-01\",\"validTo\":\"2027-01-01\"}")"
+[[ "$(json_get "$policy" "d['policyNumber']")" == "E2E-POL-1" ]] || fail "policy record was not saved"
+assess="$(curl -fsS -X POST "$BASE_URL/compliance/assess" -H 'Content-Type: application/json' \
+  -d "{\"siteId\":\"$SITE_ID\",\"assessedBy\":\"E2E Supervisor\"}")"
+[[ "$(json_get "$assess" "len(d['checks'])")" == "19" ]] || fail "assessment did not evaluate all 19 requirements"
+[[ "$(json_get "$assess" "len(d['insurance']['factors'])")" == "5" ]] || fail "insurance case is missing factors"
+[[ "$(json_get "$assess" "str(d['insurance']['riskScore'] >= 0 and d['insurance']['riskScore'] <= 100).lower()")" == "true" ]] \
+  || fail "insurance risk score is outside 0–100"
+[[ "$(json_get "$assess" "all('evidence' in c for c in d['checks'])")" == "True" ]] \
+  || fail "compliance checks are missing their evidence arrays"
+pass "19 requirements evaluated; insurance risk $(json_get "$assess" "d['insurance']['riskScore']") ($(json_get "$assess" "d['insurance']['riskLevel']"))"
+
+step "14. Compliance overview, resolution and report download"
+comp_overview="$(curl -fsS "$BASE_URL/compliance/overview?siteId=$SITE_ID")"
+[[ "$(json_get "$comp_overview" "len(d['categories'])")" == "4" ]] || fail "category breakdown is incomplete"
+[[ "$(json_get "$comp_overview" "str(d['kpis']['hasAssessment']).lower()")" == "true" ]] || fail "overview has no assessment"
+VIOLATION_ID="$(json_get "$assess" "next((c['_id'] for c in d['checks'] if c['status'] == 'Non-compliant'), '')")"
+if [[ -n "$VIOLATION_ID" ]]; then
+  resolved="$(curl -fsS -X PATCH "$BASE_URL/compliance/checks/$VIOLATION_ID/resolve" \
+    -H 'Content-Type: application/json' -d '{"resolvedBy":"E2E Supervisor","note":"Corrective action recorded"}')"
+  [[ "$(json_get "$resolved" "d['check']['violationStatus']")" == "Resolved" ]] || fail "violation resolution failed"
+  pass "violation resolved by E2E Supervisor"
+else
+  pass "no open violation to resolve in this sample"
+fi
+report="$(curl -fsS "$BASE_URL/compliance/report?siteId=$SITE_ID")"
+printf '%s' "$report" | grep -q '# Compliance & Insurance Report' || fail "report is missing its title"
+printf '%s' "$report" | grep -q '## 8. Data gaps and limitations' || fail "report is missing the limitations section"
+pass "Markdown report generated ($(printf '%s' "$report" | wc -l | tr -d ' ') lines)"
+
+step "15. Site cascade delete removes safety and M3 data too"
 if [[ "$KEEP" == "1" ]]; then
   pass "KEEP=1 — site $SITE_ID left in place"
 else
@@ -156,11 +192,15 @@ else
   remaining_safety="$(curl -fsS "$BASE_URL/safety/assessments?siteId=$SITE_ID")"
   remaining_alerts="$(curl -fsS "$BASE_URL/safety/alerts?siteId=$SITE_ID")"
   remaining_workers="$(curl -fsS "$BASE_URL/safety/workers?siteId=$SITE_ID")"
+  remaining_incidents="$(curl -fsS "$BASE_URL/compliance/incidents?siteId=$SITE_ID")"
+  remaining_checks="$(curl -fsS "$BASE_URL/compliance/checks?siteId=$SITE_ID")"
   [[ "$(json_get "$remaining" "d['total']")" == "0" ]] || fail "hazards survived site deletion"
   [[ "$(json_get "$remaining_safety" "d['total']")" == "0" ]] || fail "assessments survived site deletion"
   [[ "$(json_get "$remaining_alerts" "d['total']")" == "0" ]] || fail "alerts survived site deletion"
   [[ "$(json_get "$remaining_workers" "len(d)")" == "0" ]] || fail "workers survived site deletion"
-  pass "site, images, hazards, assessments, alerts and workers removed"
+  [[ "$(json_get "$remaining_incidents" "d['total']")" == "0" ]] || fail "incidents survived site deletion"
+  [[ "$(json_get "$remaining_checks" "d['total']")" == "0" ]] || fail "compliance checks survived site deletion"
+  pass "site, images, hazards, safety records, incidents and compliance findings removed"
 fi
 
-printf '\n\033[32mE2E PASSED\033[0m — upload → AI → agents → Mongo → safety analytics → review.\n'
+printf '\n\033[32mE2E PASSED\033[0m — upload → AI → agents → Mongo → safety analytics → compliance & insurance.\n'

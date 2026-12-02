@@ -1,4 +1,4 @@
-# Construction Safety & Risk Intelligence — Milestones 1–2
+# Construction Safety & Risk Intelligence — Milestones 1–3
 
 AI-powered construction-site monitoring. Upload a site photo or video clip and the platform:
 
@@ -12,11 +12,19 @@ AI-powered construction-site monitoring. Upload a site photo or video clip and t
    from **unverified** items that were simply not visible;
 4. persists images/videos, raw detections, per-frame video evidence, hazard records, worker
    observations, repeat-violation history and safety alerts in **MongoDB**;
-5. shows stats, charts, annotated evidence, video timelines, worker assignment and alert review
-   workflows in a **React** dashboard.
+5. runs a **Compliance Agent** that validates 19 evidence-based requirements across safety
+   standards, building codes, environmental regulations and insurance requirements, producing
+   per-requirement findings with traceable evidence, corrective actions and an audit-readiness
+   score;
+6. runs an **Insurance Agent** that scores 0–100 exposure from hazards, incidents, PPE results and
+   compliance findings — never inventing premiums, claim amounts or coverage limits;
+7. shows stats, charts, annotated evidence, video timelines, worker assignment, alert review,
+   compliance checks and insurance assessments in a **React** dashboard, with a downloadable
+   compliance report.
 
 This is the surviving dataset/checkpoint from `Downloads/constuction_site`, rebuilt as a
-faithful M1 flow and extended with the M2 Safety Agent and Safety Analytics.
+faithful M1 flow and extended with the M2 Safety Agent, Safety Analytics and the M3 Compliance
+and Insurance Agents.
 
 ## Screenshots
 
@@ -28,10 +36,16 @@ faithful M1 flow and extended with the M2 Safety Agent and Safety Analytics.
 | --- | --- |
 | ![Hazards](docs/screenshots/hazards.png) | ![Hazard detail](docs/screenshots/hazard-detail.png) |
 
+| Compliance & insurance | Compliance checks and insurance detail |
+| --- | --- |
+| ![Compliance & insurance](docs/screenshots/compliance.png) | ![Compliance checks](docs/screenshots/compliance-checks.png) |
+
 The interface uses a neutral slate canvas, navy navigation and a safety-blue accent. Raw
 detections are teal, confirmed PPE hazards red, site-condition hazards amber, and `S × L = score`
 is shown on every hazard row. The Safety Intelligence page uses the same system for PPE
-compliance, worker history and alerts.
+compliance, worker history and alerts. The Compliance & Insurance page carries the same language:
+green for compliant requirements, red for open violations, amber for pending evidence and a
+0–100 insurance exposure score with per-factor explanations.
 
 ---
 
@@ -50,7 +64,9 @@ Python FastAPI (port 8000)       stateless perception only, no DB
         └── YOLOv8 site-condition model models/env_v1.pt      (8 environment/electrical classes)
         │
         ├── Site Risk Agent      detections → scored hazard records
-        └── Safety Agent         detections → worker PPE assessments → alerts
+        ├── Safety Agent         detections → worker PPE assessments → alerts
+        ├── Compliance Agent     M1/M2 records + incidents + policy → compliance checks
+        └── Insurance Agent      hazards + incidents + compliance findings → exposure score
 ```
 
 Why two backends? Python owns the ML stack (Ultralytics/PyTorch/OpenCV); Node owns REST,
@@ -131,33 +147,42 @@ ai-service/            FastAPI + Ultralytics perception service
   app/services/model_manager.py load both checkpoints once at startup
   models/ppe_v1.pt      fine-tuned YOLOv8 PPE checkpoint (12 active classes)
   models/env_v1.pt      dedicated YOLOv8 site-condition checkpoint (8 classes)
-  tests/                8 pytest tests
+  tests/                16 pytest tests
 backend/               Node/Express API
   src/agents/siteRiskAgent.js      deterministic hazard agent
   src/agents/safetyAgent.js        deterministic worker PPE agent
+  src/agents/complianceAgent.js    evidence-based requirement evaluation
+  src/agents/insuranceAgent.js     explainable 0–100 exposure model
   src/config/safetyRules.js        PPE policy, thresholds, severity escalation
+  src/config/complianceRules.js    19 compliance requirements + evidence rules
   src/engine/hazardInterpreter.js  detections → hazard drafts + proximity rule
   src/engine/riskScoring.js        Severity × Likelihood → band
   src/config/riskRules.js          hazard rule knowledge base
   src/services/monitoring.js       upload pipeline, dedupe, safety alert upserts
   src/services/safetyWorkers.js    worker assignment, repeat-violation history
+  src/services/compliance.js       evidence collection, assessment runs, reports
   src/services/aiService.js        FastAPI client + error mapping
   src/services/storage.js          UUID files, path-traversal-safe resolution
   src/models/                      Site, MonitoringImage, Hazard, Worker,
-                                   SafetyAssessment, SafetyAlert
-  src/routes/                      sites, monitoring, hazards, safety, dashboard, health
+                                   SafetyAssessment, SafetyAlert, Incident,
+                                   ComplianceAssessment, ComplianceCheck,
+                                   InsuranceCase, InsurancePolicy
+  src/routes/                      sites, monitoring, hazards, safety, compliance,
+                                   dashboard, health
   scripts/recompute-safety.js      rebuild safety records after a rules upgrade
-  tests/                           20 agent/scoring + 14 API integration tests
+  tests/                           42 agent/scoring + 18 API integration tests
 frontend/              React + Vite dashboard
-  src/pages/                       Dashboard, Sites, Monitoring, Hazards, HazardDetail, Safety
+  src/pages/                       Dashboard, Sites, Monitoring, Hazards,
+                                   HazardDetail, Safety, Compliance
   src/components/BoundingBoxes.jsx letterbox-safe overlay of raw detections
   src/components/VideoPlayer.jsx   video playback + nearest-sampled-frame overlay
   src/components/Layout.jsx        application shell and navigation
-  src/pages/tests/                 7 Vitest tests
+  src/pages/tests/                 15 Vitest tests
 uploads/               original/ and annotated/ server-generated files
 docs/model.md          checkpoint, dataset and metric provenance
 docs/m2-safety.md      Safety Agent rules, alerts and analytics semantics
-e2e_test.sh            scripted end-to-end check (M1 + M2)
+docs/m3-flow.md        Compliance & Insurance Agent flow, rules, scoring and API
+e2e_test.sh            scripted end-to-end check (M1 + M2 + M3)
 ```
 
 ---
@@ -188,6 +213,11 @@ e2e_test.sh            scripted end-to-end check (M1 + M2)
 10. The dashboard renders the original image with client-side boxes (or a video player with the
     nearest sampled-frame overlay), raw detections and hazard cards. Safety Intelligence renders
     compliance, worker history, alerts and daily/weekly trends.
+11. **Compliance & Insurance** is an explicit assessment run (`POST /api/compliance/assess`).
+    The backend collects the site's hazards, PPE observations, unresolved alerts, incidents and
+    policy record, evaluates every compliance requirement, persists each finding, then passes the
+    findings to the Insurance Agent. Re-running creates a new history record; resolving a finding
+    carries forward only while the underlying evidence is unchanged.
 
 ### Risk scoring (M1)
 
@@ -232,6 +262,28 @@ After changing the safety rule version, rebuild historical records from stored d
 cd backend && npm run safety:recompute
 ```
 
+### Compliance & Insurance Agents (M3)
+
+See [`docs/m3-flow.md`](docs/m3-flow.md) for the full rule catalogue, scoring and API. In short:
+
+- **Evidence, not assertion.** Every finding links to hazard IDs, safety-alert/assessment IDs,
+  incident IDs or the policy record. Detections below 0.35 confidence are excluded, and
+  `Pending` is used when the evidence cannot decide the requirement.
+- **Four statuses.** `Compliant`, `Non-compliant`, `Pending`, `Not applicable`. The compliance
+  score is computed only from verified requirements; audit readiness reports how much of the
+  applicable set could actually be verified.
+- **19 requirements** across safety standards, building codes, environmental regulations and
+  insurance requirements, with per-requirement weight, regulation reference and corrective action.
+- **Insurance exposure** is a 0–100 model: hazards 30%, incidents 30%, PPE compliance 15%,
+  compliance findings 15%, policy status 10%. It never estimates premiums, claim amounts or
+  financial losses. Policy limits are shown only when a user enters the real figure.
+- **History and resolution.** Each run is stored with its checks and insurance case. Resolving a
+  violation records the reviewer and note; a re-assessment keeps the resolution while the
+  evidence fingerprint is unchanged and reopens it when new evidence appears.
+- **Reporting.** `GET /api/compliance/report` downloads a Markdown report containing the
+  executive summary, category breakdown, every check with evidence, violations and corrective
+  actions, the insurance factor table, the incident register and limitations.
+
 ---
 
 ## API
@@ -259,6 +311,18 @@ All endpoints under `/api`.
 | PATCH | `/safety/alerts/:id/status` | `Open` / `Acknowledged` / `Resolved` + reviewer stamps |
 | GET | `/dashboard/safety-overview` | Compliance, verified/unverified, violations, repeats, alert severity breakdown |
 | GET | `/dashboard/safety-trends` | Daily (`days`) or weekly (`granularity=week&weeks=`) compliance series |
+| GET | `/compliance/requirements` | Compliance rule catalogue and categories |
+| POST | `/compliance/assess` | Run the Compliance + Insurance Agents and persist a history record |
+| GET | `/compliance/overview?siteId=` | Latest assessment, checks, category breakdown, insurance case and KPIs |
+| GET | `/compliance/checks?siteId=` | Findings; filters `assessmentId`, `status`, `category`, `violationStatus`, `page` |
+| PATCH | `/compliance/checks/:id/resolve` | Mark a violation resolved with reviewer and note |
+| GET | `/compliance/insurance?siteId=` | Latest insurance assessment |
+| GET | `/compliance/history?siteId=&limit=` | Previous assessment runs with their insurance result |
+| GET | `/compliance/assessments/:id` | One stored assessment with its checks and insurance case |
+| GET | `/compliance/report?siteId=` | Download the Markdown report (`format=json` for structured data) |
+| POST/GET | `/compliance/incidents` | Create / list incidents (`siteId`, `status`, `severity`) |
+| PATCH | `/compliance/incidents/:id` | Update status/description/reporter; closing stamps the reviewer |
+| GET/PUT | `/compliance/policy` | Read / upsert the site policy record (user-supplied values only) |
 | GET | `/dashboard/overview` | Stat cards |
 | GET | `/dashboard/risk-distribution` | Pie chart data |
 | GET | `/dashboard/category-distribution?siteId=` | Category bars (global or per-site) |
@@ -273,24 +337,24 @@ AI service: `GET /health`, `GET /model-info`, `POST /analyze` (multipart `image`
 ## Tests
 
 ```bash
-# Backend — 20 agent/scoring tests + 14 API integration tests (Atlas test DB)
+# Backend — 42 agent/scoring tests + 18 API integration tests (isolated MongoDB)
 cd backend && npm test
 
-# AI service — 8 pytest tests (loads the real checkpoints)
+# AI service — 16 pytest tests (loads the real checkpoints)
 cd ai-service && ./.venv/bin/pytest -q
 
-# Frontend — 7 Vitest tests
+# Frontend — 15 Vitest tests
 cd frontend && npm test
 
-# Full scripted E2E against running services (M1 + M2)
+# Full scripted E2E against running services (M1 + M2 + M3)
 ./e2e_test.sh
 ```
 
 The integration suite runs against an isolated `construction_risk_test` database on the same
-Atlas cluster, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
+MongoDB server, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
 unless the database name contains `test`, so the development database is never touched.
 
-Totals: **20 agent/scoring + 14 API integration + 8 AI-service + 7 frontend = 49 tests**, plus
+Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 15 frontend = 91 tests**, plus
 the scripted E2E below.
 
 ```bash
@@ -310,6 +374,8 @@ Indexes that matter for correctness:
 - `SafetyAssessment {imageId, observationIndex}` unique — no duplicate observations on retry.
 - `SafetyAlert {dedupeKey}` unique — no duplicate alerts for the same observation/violation.
 - `Worker {siteId, code}` unique (partial, non-empty codes) — worker register integrity.
+- `ComplianceCheck {assessmentId, requirementKey}` unique — one finding per requirement per run.
+- `InsurancePolicy {siteId}` unique — one policy record per site.
 
 ---
 
@@ -329,16 +395,18 @@ Indexes that matter for correctness:
 
 ## Scope boundaries
 
-Implemented (M1–M2): site management with PPE policy, image **and video** upload + analysis,
+Implemented (M1–M3): site management with PPE policy, image **and video** upload + analysis,
 dual-checkpoint detection (PPE + dedicated site-condition/electrical), rule-based Site Risk and
 Safety Agents, S×L scoring, hazard CRUD/status, worker register + observation assignment,
 repeat-violation escalation, evidence-based PPE alerts with occurrence tracking and review
-workflow, daily/weekly safety analytics, annotated media, idempotency, 49 automated tests +
-scripted E2E.
+workflow, daily/weekly safety analytics, evidence-based Compliance Agent, explainable Insurance
+Agent, incident register, policy metadata, assessment history and resolution workflow,
+compliance reporting, annotated media, idempotency, 91 automated tests + scripted E2E.
 
 Not implemented (deliberately): LLM/LangGraph agents, cross-image worker re-identification
-(tracking is manual assignment), Compliance/Insurance/Reporting agents, trip-hazard detection,
-live CCTV, IoT, cloud storage, multi-user auth.
+(tracking is manual assignment), the M4 Reporting Agent / risk-intelligence engine / agent
+orchestration, automatic premium or claim-amount calculation, trip-hazard detection, live CCTV,
+IoT, cloud storage, multi-user auth.
 
 See [`docs/model.md`](docs/model.md) for dataset, checkpoint and metric provenance, including
 the honest note about the surviving checkpoint.

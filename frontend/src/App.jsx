@@ -6,6 +6,7 @@ import Monitoring from './pages/Monitoring.jsx';
 import Hazards from './pages/Hazards.jsx';
 import HazardDetail from './pages/HazardDetail.jsx';
 import Safety from './pages/Safety.jsx';
+import Compliance from './pages/Compliance.jsx';
 
 export default function App() {
   return (
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/hazards" element={<Hazards />} />
         <Route path="/hazards/:id" element={<HazardDetail />} />
         <Route path="/safety" element={<Safety />} />
+        <Route path="/compliance" element={<Compliance />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

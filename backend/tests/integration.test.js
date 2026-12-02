@@ -49,6 +49,11 @@ const { default: Hazard } = await import('../src/models/Hazard.js');
 const { default: SafetyAssessment } = await import('../src/models/SafetyAssessment.js');
 const { default: SafetyAlert } = await import('../src/models/SafetyAlert.js');
 const { default: Worker } = await import('../src/models/Worker.js');
+const { default: Incident } = await import('../src/models/Incident.js');
+const { default: InsurancePolicy } = await import('../src/models/InsurancePolicy.js');
+const { default: ComplianceAssessment } = await import('../src/models/ComplianceAssessment.js');
+const { default: ComplianceCheck } = await import('../src/models/ComplianceCheck.js');
+const { default: InsuranceCase } = await import('../src/models/InsuranceCase.js');
 
 const app = createApp();
 const PNG = Buffer.from(
@@ -149,6 +154,11 @@ beforeEach(async () => {
     SafetyAssessment.deleteMany({}),
     SafetyAlert.deleteMany({}),
     Worker.deleteMany({}),
+    Incident.deleteMany({}),
+    InsurancePolicy.deleteMany({}),
+    ComplianceAssessment.deleteMany({}),
+    ComplianceCheck.deleteMany({}),
+    InsuranceCase.deleteMany({}),
   ]);
 });
 
@@ -546,6 +556,249 @@ describe('safety intelligence API', () => {
   });
 });
 
+describe('compliance & insurance API', () => {
+  async function seedComplianceSite() {
+    const site = await makeSite({ name: 'Compliance Site' });
+    const image = await makeImage(site._id, `compliance-${site._id}`);
+    await makeHazard(site._id, image._id);
+    const assessment = await makeAssessment({ siteId: site._id, imageId: image._id });
+    await SafetyAlert.create({
+      siteId: site._id,
+      imageId: image._id,
+      assessmentId: assessment._id,
+      violationType: 'missing_vest',
+      ppeType: 'vest',
+      severity: 'High',
+      title: 'vest safety violation',
+      message: 'Safety Vest missing.',
+      dedupeKey: `compliance-alert-${site._id}`,
+      status: 'Open',
+    });
+    const incident = await request(app)
+      .post('/api/compliance/incidents')
+      .send({
+        siteId: site._id,
+        incidentType: 'Fall from height',
+        severity: 'Critical',
+        occurredAt: new Date().toISOString(),
+        reportedBy: 'Supervisor',
+        description: 'Worker slipped from a ladder; no injury recorded.',
+      });
+    expect(incident.status).toBe(201);
+    return { site, image, assessment, incident: incident.body };
+  }
+
+  test('runs both agents, persists findings, and exposes the dashboard data', async () => {
+    const { site } = await seedComplianceSite();
+
+    const response = await request(app)
+      .post('/api/compliance/assess')
+      .send({ siteId: site._id, assessedBy: 'Tester' });
+
+    expect(response.status).toBe(201);
+    expect(response.body.checks).toHaveLength(19);
+    expect(response.body.assessment.assessedBy).toBe('Tester');
+    expect(response.body.assessment.complianceScore).toBeGreaterThanOrEqual(0);
+    expect(response.body.assessment.openViolations).toBeGreaterThan(0);
+    expect(response.body.insurance.riskScore).toBeGreaterThanOrEqual(0);
+    expect(response.body.insurance.riskScore).toBeLessThanOrEqual(100);
+    expect(response.body.insurance.factors).toHaveLength(5);
+
+    const head = response.body.checks.find(
+      (check) => check.requirementKey === 'high_visibility',
+    );
+    expect(head.status).toBe('Non-compliant');
+    expect(head.violationStatus).toBe('Open');
+    expect(head.evidence.some((item) => item.type === 'safety_alert')).toBe(true);
+    expect(head.evidence.some((item) => item.type === 'safety_assessment')).toBe(true);
+
+    const overview = await request(app).get(`/api/compliance/overview?siteId=${site._id}`);
+    expect(overview.status).toBe(200);
+    expect(overview.body.categories).toHaveLength(4);
+    expect(overview.body.kpis.hasAssessment).toBe(true);
+    expect(overview.body.kpis.openViolations).toBe(
+      response.body.assessment.openViolations,
+    );
+    expect(overview.body.insurance._id).toBe(String(response.body.insurance._id));
+
+    const filtered = await request(app).get(
+      `/api/compliance/checks?siteId=${site._id}&status=Non-compliant`,
+    );
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.total).toBeGreaterThan(0);
+    expect(filtered.body.items.every((check) => check.status === 'Non-compliant')).toBe(true);
+
+    const requirements = await request(app).get('/api/compliance/requirements');
+    expect(requirements.status).toBe(200);
+    expect(requirements.body.rules).toHaveLength(19);
+    expect(requirements.body.categories).toHaveLength(4);
+
+    const stored = await request(app).get(
+      `/api/compliance/assessments/${response.body.assessment._id}`,
+    );
+    expect(stored.status).toBe(200);
+    expect(stored.body.checks).toHaveLength(19);
+    expect(stored.body.insurance._id).toBe(String(response.body.insurance._id));
+
+    const resolveTarget = response.body.checks.find(
+      (check) => check.status === 'Non-compliant' && check.violationStatus === 'Open',
+    );
+    const resolved = await request(app)
+      .patch(`/api/compliance/checks/${resolveTarget._id}/resolve`)
+      .send({ resolvedBy: 'Tester', note: 'Corrective action recorded' });
+    expect(resolved.status).toBe(200);
+    expect(resolved.body.check.violationStatus).toBe('Resolved');
+    expect(resolved.body.openViolations).toBe(
+      response.body.assessment.openViolations - 1,
+    );
+
+    const compliantCheck = response.body.checks.find((check) => check.status === 'Compliant');
+    const invalidResolve = await request(app)
+      .patch(`/api/compliance/checks/${compliantCheck._id}/resolve`)
+      .send({ resolvedBy: 'Tester' });
+    expect(invalidResolve.status).toBe(400);
+
+    // A re-assessment keeps a resolution when the evidence is unchanged.
+    const second = await request(app)
+      .post('/api/compliance/assess')
+      .send({ siteId: site._id, assessedBy: 'Tester' });
+    expect(second.status).toBe(201);
+    const carried = second.body.checks.find(
+      (check) => check.requirementKey === resolveTarget.requirementKey,
+    );
+    expect(carried.violationFingerprint).toBe(resolveTarget.violationFingerprint);
+    expect(carried.violationStatus).toBe('Resolved');
+
+    const history = await request(app).get(`/api/compliance/history?siteId=${site._id}`);
+    expect(history.status).toBe(200);
+    expect(history.body).toHaveLength(2);
+    expect(history.body[0].insurance).toBeTruthy();
+
+    const insurance = await request(app).get(
+      `/api/compliance/insurance?siteId=${site._id}`,
+    );
+    expect(insurance.status).toBe(200);
+    expect(insurance.body.riskLevel).toMatch(/Low|Medium|High/);
+    expect(insurance.body.methodology).toMatch(/does not estimate/i);
+
+    const report = await request(app).get(`/api/compliance/report?siteId=${site._id}`);
+    expect(report.status).toBe(200);
+    expect(report.headers['content-type']).toMatch(/text\/markdown/);
+    expect(report.text).toContain('# Compliance & Insurance Report');
+    expect(report.text).toContain('## 5. Insurance assessment');
+    expect(report.text).toContain('## 8. Data gaps and limitations');
+
+    const jsonReport = await request(app).get(
+      `/api/compliance/report?siteId=${site._id}&format=json`,
+    );
+    expect(jsonReport.status).toBe(200);
+    expect(jsonReport.body.assessment._id).toBe(String(second.body.assessment._id));
+  });
+
+  test('incidents are validated, listed and closable', async () => {
+    const site = await makeSite();
+
+    const missingType = await request(app)
+      .post('/api/compliance/incidents')
+      .send({ siteId: site._id });
+    expect(missingType.status).toBe(400);
+
+    const badSeverity = await request(app)
+      .post('/api/compliance/incidents')
+      .send({ siteId: site._id, incidentType: 'Near miss', severity: 'Extreme' });
+    expect(badSeverity.status).toBe(400);
+
+    const created = await request(app)
+      .post('/api/compliance/incidents')
+      .send({
+        siteId: site._id,
+        incidentType: 'Near miss',
+        severity: 'High',
+        occurredAt: '2026-11-01',
+        reportedBy: 'Supervisor',
+        description: 'Material fell near a walkway.',
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.status).toBe('Open');
+
+    const list = await request(app).get(`/api/compliance/incidents?siteId=${site._id}`);
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(1);
+
+    const closed = await request(app)
+      .patch(`/api/compliance/incidents/${created.body._id}`)
+      .send({ status: 'Closed', closedBy: 'Supervisor' });
+    expect(closed.status).toBe(200);
+    expect(closed.body.status).toBe('Closed');
+    expect(closed.body.closedAt).toBeTruthy();
+
+    const invalidStatus = await request(app)
+      .patch(`/api/compliance/incidents/${created.body._id}`)
+      .send({ status: 'Banana' });
+    expect(invalidStatus.status).toBe(400);
+  });
+
+  test('policy records are user-supplied and never estimated', async () => {
+    const site = await makeSite();
+
+    const invalid = await request(app)
+      .put('/api/compliance/policy')
+      .send({ siteId: site._id, coverageLimit: -1 });
+    expect(invalid.status).toBe(400);
+
+    const saved = await request(app)
+      .put('/api/compliance/policy')
+      .send({
+        siteId: site._id,
+        insurer: 'SafeBuild Insurance',
+        policyNumber: 'POL-1',
+        coverageLimit: 5000000,
+        currency: 'INR',
+        validFrom: '2026-01-01',
+        validTo: '2027-01-01',
+        notes: 'Contractor all-risk policy.',
+      });
+    expect(saved.status).toBe(200);
+    expect(saved.body.coverageLimit).toBe(5000000);
+
+    const fetched = await request(app).get(`/api/compliance/policy?siteId=${site._id}`);
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.insurer).toBe('SafeBuild Insurance');
+
+    const updated = await request(app)
+      .put('/api/compliance/policy')
+      .send({ siteId: site._id, insurer: 'SafeBuild Insurance', coverageLimit: 6000000 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.coverageLimit).toBe(6000000);
+
+    // A second upsert must not create a duplicate policy.
+    expect(await InsurancePolicy.countDocuments({ siteId: site._id })).toBe(1);
+  });
+
+  test('assessment endpoints validate site and assessment identifiers', async () => {
+    const site = await makeSite();
+
+    const noSite = await request(app).post('/api/compliance/assess').send({});
+    expect(noSite.status).toBe(400);
+
+    const unknownSite = await request(app)
+      .post('/api/compliance/assess')
+      .send({ siteId: new mongoose.Types.ObjectId() });
+    expect(unknownSite.status).toBe(404);
+
+    const badOverview = await request(app).get('/api/compliance/overview?siteId=nope');
+    expect(badOverview.status).toBe(400);
+
+    const noReport = await request(app).get(`/api/compliance/report?siteId=${site._id}`);
+    expect(noReport.status).toBe(400);
+
+    const badAssessment = await request(app).get(
+      `/api/compliance/checks?siteId=${site._id}&assessmentId=nope`,
+    );
+    expect(badAssessment.status).toBe(400);
+  });
+});
+
 describe('cascade delete', () => {
   test('deleting a site removes its images, hazards and safety data', async () => {
     const site = await makeSite();
@@ -571,6 +824,19 @@ describe('cascade delete', () => {
       dedupeKey: 'cascade-alert',
       status: 'Open',
     });
+    await request(app)
+      .post('/api/compliance/incidents')
+      .send({
+        siteId: site._id,
+        incidentType: 'Near miss',
+        severity: 'Medium',
+        reportedBy: 'Supervisor',
+        description: 'Material fell near a walkway.',
+      });
+    await request(app)
+      .put('/api/compliance/policy')
+      .send({ siteId: site._id, insurer: 'SafeBuild Insurance', coverageLimit: 1000000 });
+    await request(app).post('/api/compliance/assess').send({ siteId: site._id });
 
     const response = await request(app).delete(`/api/sites/${site._id}`);
     expect(response.status).toBe(200);
@@ -582,5 +848,10 @@ describe('cascade delete', () => {
     expect(await SafetyAssessment.countDocuments()).toBe(0);
     expect(await SafetyAlert.countDocuments()).toBe(0);
     expect(await Worker.countDocuments()).toBe(0);
+    expect(await Incident.countDocuments()).toBe(0);
+    expect(await InsurancePolicy.countDocuments()).toBe(0);
+    expect(await ComplianceAssessment.countDocuments()).toBe(0);
+    expect(await ComplianceCheck.countDocuments()).toBe(0);
+    expect(await InsuranceCase.countDocuments()).toBe(0);
   });
 });

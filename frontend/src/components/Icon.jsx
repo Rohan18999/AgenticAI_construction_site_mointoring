@@ -101,6 +101,19 @@ const PATHS = {
     </>
   ),
   bolt: <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" />,
+  fileText: (
+    <>
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" />
+      <path d="M14 3v6h6M8 13h8M8 17h5" />
+    </>
+  ),
+  clipboard: (
+    <>
+      <path d="M9 4h6v3H9V4Z" />
+      <path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3" />
+      <path d="M8 12h8M8 16h5" />
+    </>
+  ),
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z" />,
   layers: (
     <>

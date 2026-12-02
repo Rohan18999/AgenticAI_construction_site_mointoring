@@ -121,6 +121,45 @@ export const getSafetyTrends = ({
     })
     .then(unwrap);
 
+/* ---------------------------------------------------- compliance & insurance */
+export const getComplianceOverview = (siteId) =>
+  api.get('/compliance/overview', { params: { siteId } }).then(unwrap);
+export const runComplianceAssessment = (siteId, assessedBy = 'Supervisor') =>
+  api.post('/compliance/assess', { siteId, assessedBy }).then(unwrap);
+export const getComplianceChecks = (params = {}) =>
+  api.get('/compliance/checks', { params }).then(unwrap);
+export const resolveComplianceCheck = (id, payload = {}) =>
+  api.patch(`/compliance/checks/${id}/resolve`, payload).then(unwrap);
+export const getComplianceHistory = (siteId, limit = 10) =>
+  api.get('/compliance/history', { params: { siteId, limit } }).then(unwrap);
+export const getInsuranceCase = (siteId) =>
+  api.get('/compliance/insurance', { params: { siteId } }).then(unwrap);
+export const getInsurancePolicy = (siteId) =>
+  api.get('/compliance/policy', { params: { siteId } }).then(unwrap);
+export const saveInsurancePolicy = (payload) =>
+  api.put('/compliance/policy', payload).then(unwrap);
+export const getIncidents = (siteId, params = {}) =>
+  api.get('/compliance/incidents', { params: { siteId, ...params } }).then(unwrap);
+export const createIncident = (payload) =>
+  api.post('/compliance/incidents', payload).then(unwrap);
+export const updateIncident = (id, payload) =>
+  api.patch(`/compliance/incidents/${id}`, payload).then(unwrap);
+
+/** Download the Markdown compliance report and return its filename. */
+export function downloadComplianceReport(siteId) {
+  return api
+    .get('/compliance/report', { params: { siteId }, responseType: 'blob' })
+    .then((response) => {
+      const disposition = response.headers?.['content-disposition'] || '';
+      const match = /filename="([^"]+)"/.exec(disposition);
+      return {
+        blob: response.data,
+        filename: match?.[1] || 'compliance-report.md',
+      };
+    });
+}
+
+
 export default {
   api,
   getHealth,
@@ -152,5 +191,17 @@ export default {
   updateSafetyAlertStatus,
   getSafetyOverview,
   getSafetyTrends,
+  getComplianceOverview,
+  runComplianceAssessment,
+  getComplianceChecks,
+  resolveComplianceCheck,
+  getComplianceHistory,
+  getInsuranceCase,
+  getInsurancePolicy,
+  saveInsurancePolicy,
+  getIncidents,
+  createIncident,
+  updateIncident,
+  downloadComplianceReport,
   errorMessage,
 };

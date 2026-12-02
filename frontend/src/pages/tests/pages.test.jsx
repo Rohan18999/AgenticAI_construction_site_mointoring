@@ -30,6 +30,18 @@ vi.mock('../../services/api.js', () => ({
   updateSafetyAlertStatus: vi.fn(),
   getSafetyOverview: vi.fn(),
   getSafetyTrends: vi.fn(),
+  getComplianceOverview: vi.fn(),
+  runComplianceAssessment: vi.fn(),
+  getComplianceChecks: vi.fn(),
+  resolveComplianceCheck: vi.fn(),
+  getComplianceHistory: vi.fn(),
+  getInsuranceCase: vi.fn(),
+  getInsurancePolicy: vi.fn(),
+  saveInsurancePolicy: vi.fn(),
+  getIncidents: vi.fn(),
+  createIncident: vi.fn(),
+  updateIncident: vi.fn(),
+  downloadComplianceReport: vi.fn(),
   fileUrl: vi.fn((path) => (path ? `/api/monitoring/files/${path}` : '')),
   errorMessage: vi.fn((error) => error?.message || 'Request failed'),
 }));
@@ -39,6 +51,7 @@ import HazardDetail from '../HazardDetail.jsx';
 import Hazards from '../Hazards.jsx';
 import Monitoring from '../Monitoring.jsx';
 import Safety from '../Safety.jsx';
+import Compliance from '../Compliance.jsx';
 import Sites from '../Sites.jsx';
 import * as api from '../../services/api.js';
 
@@ -489,5 +502,295 @@ describe('safety intelligence page', () => {
         'Supervisor',
       ),
     );
+  });
+});
+
+describe('compliance & insurance page', () => {
+  test('renders the M3 dashboard and supports assessment, resolution and reporting workflows', async () => {
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
+
+    const nonCompliantCheck = {
+      _id: 'check-1',
+      requirementKey: 'head_protection',
+      requirementName: 'Head protection for exposed workers',
+      category: 'safety',
+      regulation: 'OSHA 29 CFR 1926.100',
+      status: 'Non-compliant',
+      violationStatus: 'Open',
+      weight: 3,
+      evidence: [
+        {
+          type: 'safety_alert',
+          refId: 'alert-1',
+          label: 'helmet safety violation',
+          detail: 'Critical severity · Open',
+          path: '/safety',
+        },
+      ],
+      finding: '1 unresolved alert and 1 observation record missing helmet protection.',
+      violation: 'Workers were observed without required helmet protection.',
+      recommendation: 'Issue compliant hard hats.',
+      assessedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const compliantCheck = {
+      _id: 'check-2',
+      requirementKey: 'monitoring_inspection',
+      requirementName: 'Current site inspection evidence',
+      category: 'safety',
+      regulation: 'Site HSE inspection procedure',
+      status: 'Compliant',
+      violationStatus: 'None',
+      weight: 2,
+      evidence: [
+        {
+          type: 'monitoring',
+          refId: '',
+          label: 'Analysed site media',
+          detail: 'Most recent analysed media: 2026-12-01',
+          path: '/monitoring',
+        },
+      ],
+      finding: 'The latest analysed media is 1 day old.',
+      violation: '',
+      recommendation: '',
+      assessedAt: '2026-12-01T10:00:00.000Z',
+    };
+
+    api.getComplianceOverview.mockResolvedValue({
+      site: { _id: 'site-1', name: 'Skyline' },
+      assessment: {
+        _id: 'assessment-1',
+        complianceScore: 82,
+        auditReadiness: 85,
+        openViolations: 1,
+        rulesVersion: 'm3-compliance-rules-v1',
+        evidenceWindowDays: 180,
+        assessedAt: '2026-12-01T10:00:00.000Z',
+        dataGaps: ['No insurance policy record is on file.'],
+      },
+      checks: [nonCompliantCheck, compliantCheck],
+      categories: [
+        {
+          key: 'safety',
+          label: 'Safety standards',
+          total: 10,
+          applicable: 9,
+          compliant: 5,
+          nonCompliant: 1,
+          pending: 3,
+          notApplicable: 1,
+          score: 83.3,
+          auditReadiness: 66.7,
+        },
+        {
+          key: 'building',
+          label: 'Building codes',
+          total: 3,
+          applicable: 3,
+          compliant: 2,
+          nonCompliant: 0,
+          pending: 1,
+          notApplicable: 0,
+          score: 100,
+          auditReadiness: 66.7,
+        },
+        {
+          key: 'environmental',
+          label: 'Environmental regulations',
+          total: 3,
+          applicable: 2,
+          compliant: 1,
+          nonCompliant: 0,
+          pending: 1,
+          notApplicable: 1,
+          score: 100,
+          auditReadiness: 50,
+        },
+        {
+          key: 'insurance',
+          label: 'Insurance requirements',
+          total: 3,
+          applicable: 3,
+          compliant: 0,
+          nonCompliant: 0,
+          pending: 3,
+          notApplicable: 0,
+          score: null,
+          auditReadiness: 0,
+        },
+      ],
+      insurance: {
+        _id: 'case-1',
+        riskScore: 68,
+        riskLevel: 'Medium',
+        claimRisk: 'Medium',
+        severity: 'High',
+        exposureSummary: '2 open hazard(s) · 1 recorded incident(s) · 1 unresolved PPE alert(s)',
+        factors: [
+          {
+            key: 'hazards',
+            label: 'Site hazard exposure',
+            weight: 30,
+            score: 60,
+            weighted: 18,
+            detail: '2 open hazard(s): 0 Critical, 1 High, 1 Medium, 0 Low.',
+          },
+          {
+            key: 'incidents',
+            label: 'Incident severity and frequency',
+            weight: 30,
+            score: 50,
+            weighted: 15,
+            detail: '1 incident(s) in the window.',
+          },
+        ],
+        recommendations: ['Resolve 1 open compliance violation(s).'],
+        documentation: [
+          {
+            type: 'hazard',
+            refId: 'hazard-1',
+            label: 'Missing Helmet',
+            detail: 'Critical risk',
+            path: '/hazards/hazard-1',
+          },
+        ],
+        dataGaps: ['No insurance policy record is on file.'],
+        methodology:
+          'Deterministic 0–100 exposure model. It does not estimate premiums, claim amounts or financial losses.',
+        coverage: { status: 'Not on file' },
+      },
+      policy: null,
+      incidents: [
+        {
+          _id: 'incident-1',
+          incidentType: 'Near miss',
+          severity: 'Medium',
+          status: 'Open',
+          occurredAt: '2026-11-30T10:00:00.000Z',
+        },
+      ],
+      kpis: {
+        complianceScore: 82,
+        openViolations: 1,
+        insuranceRiskScore: 68,
+        insuranceRiskLevel: 'Medium',
+        auditReadiness: 85,
+        hasAssessment: true,
+      },
+      lastAssessedAt: '2026-12-01T10:00:00.000Z',
+    });
+    api.getComplianceHistory.mockResolvedValue([
+      {
+        _id: 'assessment-1',
+        assessedAt: '2026-12-01T10:00:00.000Z',
+        complianceScore: 82,
+        openViolations: 1,
+        insurance: { riskLevel: 'Medium' },
+      },
+    ]);
+    api.runComplianceAssessment.mockResolvedValue({
+      checks: [compliantCheck],
+      assessment: { openViolations: 0 },
+    });
+    api.resolveComplianceCheck.mockResolvedValue({});
+    api.createIncident.mockResolvedValue({});
+    api.saveInsurancePolicy.mockResolvedValue({});
+
+    render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('stat-compliance-score')).toHaveTextContent('82%');
+    expect(screen.getByTestId('stat-open-violations')).toHaveTextContent('1');
+    expect(screen.getByTestId('stat-insurance-risk')).toHaveTextContent('68/100');
+    expect(screen.getByTestId('stat-audit-readiness')).toHaveTextContent('85%');
+    expect(screen.getByText('Head protection for exposed workers')).toBeInTheDocument();
+    expect(screen.getByTestId('insurance-assessment')).toHaveTextContent('Medium');
+    expect(screen.getByTestId('insurance-assessment')).toHaveTextContent(
+      'does not estimate premiums',
+    );
+    expect(screen.getByTestId('compliance-checks-table')).toHaveTextContent(
+      'Non-compliant',
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Run assessment' }));
+    await waitFor(() =>
+      expect(api.runComplianceAssessment).toHaveBeenCalledWith('site-1', 'Supervisor'),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Resolve' }));
+    await waitFor(() =>
+      expect(api.resolveComplianceCheck).toHaveBeenCalledWith('check-1', {
+        resolvedBy: 'Supervisor',
+      }),
+    );
+
+    await user.type(screen.getByLabelText('Incident type'), 'Fall from height');
+    await user.type(screen.getByLabelText('Reported by'), 'Ravi');
+    await user.type(screen.getByLabelText('Description'), 'Worker slipped from a ladder.');
+    await user.click(screen.getByRole('button', { name: 'Log incident' }));
+    await waitFor(() =>
+      expect(api.createIncident).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: 'site-1',
+          incidentType: 'Fall from height',
+          severity: 'Medium',
+          reportedBy: 'Ravi',
+          description: 'Worker slipped from a ladder.',
+        }),
+      ),
+    );
+
+    await user.type(screen.getByLabelText('Insurer'), 'SafeBuild Insurance');
+    await user.type(screen.getByLabelText('Coverage limit'), '5000000');
+    await user.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() =>
+      expect(api.saveInsurancePolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: 'site-1',
+          insurer: 'SafeBuild Insurance',
+          coverageLimit: 5000000,
+        }),
+      ),
+    );
+  });
+
+  test('lets a new site record incidents and policy details before the first assessment', async () => {
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
+    api.getComplianceOverview.mockResolvedValue({
+      site: { _id: 'site-1', name: 'Skyline' },
+      assessment: null,
+      checks: [],
+      categories: [],
+      insurance: null,
+      policy: null,
+      incidents: [],
+      kpis: {
+        complianceScore: null,
+        openViolations: 0,
+        insuranceRiskScore: null,
+        insuranceRiskLevel: null,
+        auditReadiness: 0,
+        hasAssessment: false,
+      },
+      lastAssessedAt: null,
+    });
+    api.getComplianceHistory.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('No compliance assessment yet')).toBeInTheDocument();
+    // Evidence capture must be possible before the first run, otherwise the
+    // policy and incident inputs could never influence the initial assessment.
+    expect(screen.getByLabelText('Incident type')).toBeInTheDocument();
+    expect(screen.getByLabelText('Insurer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download report' })).toBeDisabled();
   });
 });
