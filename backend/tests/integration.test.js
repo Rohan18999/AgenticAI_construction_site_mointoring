@@ -681,18 +681,33 @@ describe('compliance & insurance API', () => {
     expect(insurance.body.riskLevel).toMatch(/Low|Medium|High/);
     expect(insurance.body.methodology).toMatch(/does not estimate/i);
 
-    const report = await request(app).get(`/api/compliance/report?siteId=${site._id}`);
+    const report = await request(app)
+      .get(`/api/compliance/report?siteId=${site._id}`)
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
     expect(report.status).toBe(200);
-    expect(report.headers['content-type']).toMatch(/text\/markdown/);
-    expect(report.text).toContain('# Compliance & Insurance Report');
-    expect(report.text).toContain('## 5. Insurance assessment');
-    expect(report.text).toContain('## 8. Data gaps and limitations');
+    expect(report.headers['content-type']).toMatch(/application\/pdf/);
+    expect(report.headers['content-disposition']).toMatch(
+      /attachment; filename="compliance-report-.+-\d{4}-\d{2}-\d{2}\.pdf"/,
+    );
+    expect(Buffer.isBuffer(report.body)).toBe(true);
+    expect(report.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(report.body.length).toBeGreaterThan(4000);
 
     const jsonReport = await request(app).get(
       `/api/compliance/report?siteId=${site._id}&format=json`,
     );
     expect(jsonReport.status).toBe(200);
     expect(jsonReport.body.assessment._id).toBe(String(second.body.assessment._id));
+
+    const badFormat = await request(app).get(
+      `/api/compliance/report?siteId=${site._id}&format=markdown`,
+    );
+    expect(badFormat.status).toBe(400);
   });
 
   test('incidents are validated, listed and closable', async () => {

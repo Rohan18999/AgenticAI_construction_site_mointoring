@@ -20,7 +20,7 @@ Insurance policy record ── policy ────────┘          │
                                             Insurance Agent ──► insurance_cases
                                                      │
                                                      ▼
-                              Compliance & Insurance dashboard + Markdown report
+                              Compliance & Insurance dashboard + PDF report
 ```
 
 1. A user opens **Compliance & insurance** and selects a site.
@@ -29,7 +29,7 @@ Insurance policy record ── policy ────────┘          │
    the run and every finding, then gives the findings to the Insurance Agent.
 4. The dashboard reads `GET /api/compliance/overview` for KPIs, category results, checks and the
    insurance case. History is read from `GET /api/compliance/history`.
-5. **Download report** calls `GET /api/compliance/report` and receives a Markdown document.
+5. **Download report** calls `GET /api/compliance/report` and receives a PDF document.
 
 Re-running creates a new history record. Nothing in M1 or M2 is modified.
 
@@ -206,7 +206,7 @@ All endpoints are under `/api`.
 | GET | `/compliance/insurance?siteId=` | Latest insurance case |
 | GET | `/compliance/history?siteId=&limit=` | Previous runs with insurance results |
 | GET | `/compliance/assessments/:id` | One run + checks + insurance |
-| GET | `/compliance/report?siteId=` | Markdown download; `format=json` for structured data |
+| GET | `/compliance/report?siteId=` | PDF download; `format=json` for structured data |
 | POST/GET | `/compliance/incidents` | Create / list incidents |
 | PATCH | `/compliance/incidents/:id` | Update status, description, reporter, severity |
 | GET/PUT | `/compliance/policy` | Read / upsert the site policy record |
@@ -232,7 +232,7 @@ Route: `/compliance` (`frontend/src/pages/Compliance.jsx`).
 - Both evidence forms are available before the first assessment, so a policy or incident can be
   recorded before the Compliance and Insurance Agents first run.
 - **Assessment history:** date, score, open violations and insurance risk.
-- **Report:** downloads `compliance-report-<site>-<date>.md`.
+- **Report:** downloads `compliance-report-<site>-<date>.pdf`.
 
 ---
 

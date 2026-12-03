@@ -280,9 +280,10 @@ See [`docs/m3-flow.md`](docs/m3-flow.md) for the full rule catalogue, scoring an
 - **History and resolution.** Each run is stored with its checks and insurance case. Resolving a
   violation records the reviewer and note; a re-assessment keeps the resolution while the
   evidence fingerprint is unchanged and reopens it when new evidence appears.
-- **Reporting.** `GET /api/compliance/report` downloads a Markdown report containing the
+- **Reporting.** `GET /api/compliance/report` downloads a PDF report containing the
   executive summary, category breakdown, every check with evidence, violations and corrective
-  actions, the insurance factor table, the incident register and limitations.
+  actions, the insurance factor table, the incident register and limitations. The PDF is rendered
+  server-side from the stored assessment, so the download is deterministic and needs no browser.
 
 ---
 
@@ -319,7 +320,7 @@ All endpoints under `/api`.
 | GET | `/compliance/insurance?siteId=` | Latest insurance assessment |
 | GET | `/compliance/history?siteId=&limit=` | Previous assessment runs with their insurance result |
 | GET | `/compliance/assessments/:id` | One stored assessment with its checks and insurance case |
-| GET | `/compliance/report?siteId=` | Download the Markdown report (`format=json` for structured data) |
+| GET | `/compliance/report?siteId=` | Download the PDF report (`format=json` for structured data) |
 | POST/GET | `/compliance/incidents` | Create / list incidents (`siteId`, `status`, `severity`) |
 | PATCH | `/compliance/incidents/:id` | Update status/description/reporter; closing stamps the reviewer |
 | GET/PUT | `/compliance/policy` | Read / upsert the site policy record (user-supplied values only) |

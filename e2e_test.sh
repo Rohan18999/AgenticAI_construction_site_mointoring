@@ -178,10 +178,15 @@ if [[ -n "$VIOLATION_ID" ]]; then
 else
   pass "no open violation to resolve in this sample"
 fi
-report="$(curl -fsS "$BASE_URL/compliance/report?siteId=$SITE_ID")"
-printf '%s' "$report" | grep -q '# Compliance & Insurance Report' || fail "report is missing its title"
-printf '%s' "$report" | grep -q '## 8. Data gaps and limitations' || fail "report is missing the limitations section"
-pass "Markdown report generated ($(printf '%s' "$report" | wc -l | tr -d ' ') lines)"
+report_headers="$TMP/report.headers"
+report_file="$TMP/compliance-report.pdf"
+curl -fsS -D "$report_headers" -o "$report_file" "$BASE_URL/compliance/report?siteId=$SITE_ID" \
+  || fail "PDF report download failed"
+grep -qi '^content-type: application/pdf' "$report_headers" || fail "report is not served as application/pdf"
+grep -qi 'filename="compliance-report-.*\.pdf"' "$report_headers" || fail "report filename is not a .pdf"
+[[ "$(head -c 5 "$report_file")" == "%PDF-" ]] || fail "report body is not a PDF"
+[[ "$(wc -c < "$report_file" | tr -d ' ')" -gt 4000 ]] || fail "PDF report is unexpectedly small"
+pass "PDF report generated ($(wc -c < "$report_file" | tr -d ' ') bytes)"
 
 step "15. Site cascade delete removes safety and M3 data too"
 if [[ "$KEEP" == "1" ]]; then

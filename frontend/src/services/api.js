@@ -145,7 +145,7 @@ export const createIncident = (payload) =>
 export const updateIncident = (id, payload) =>
   api.patch(`/compliance/incidents/${id}`, payload).then(unwrap);
 
-/** Download the Markdown compliance report and return its filename. */
+/** Download the PDF compliance report and return its filename. */
 export function downloadComplianceReport(siteId) {
   return api
     .get('/compliance/report', { params: { siteId }, responseType: 'blob' })
@@ -154,7 +154,7 @@ export function downloadComplianceReport(siteId) {
       const match = /filename="([^"]+)"/.exec(disposition);
       return {
         blob: response.data,
-        filename: match?.[1] || 'compliance-report.md',
+        filename: match?.[1] || 'compliance-report.pdf',
       };
     });
 }

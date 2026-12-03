@@ -15,8 +15,8 @@ import {
   resolveCheck,
   getHistory,
   latestAssessment,
-  buildReport,
 } from '../services/compliance.js';
+import { buildReportPdf } from '../services/complianceReportPdf.js';
 
 export const complianceRouter = express.Router();
 
@@ -141,7 +141,7 @@ complianceRouter.get('/report', async (req, res) => {
     throw ApiError.badRequest('Run a compliance assessment before generating a report');
   }
 
-  const format = String(req.query.format || 'markdown').toLowerCase();
+  const format = String(req.query.format || 'pdf').toLowerCase();
   if (format === 'json') {
     res.json({
       generatedAt: new Date().toISOString(),
@@ -149,22 +149,28 @@ complianceRouter.get('/report', async (req, res) => {
     });
     return;
   }
+  if (format !== 'pdf') {
+    throw ApiError.badRequest('format must be pdf or json');
+  }
 
-  const markdown = buildReport({
+  const pdf = await buildReportPdf({
     site: overview.site,
     assessment: overview.assessment,
     checks: overview.checks,
+    categories: overview.categories,
     insurance: overview.insurance,
     incidents: overview.incidents,
     policy: overview.policy,
   });
   const filename = `compliance-report-${slugify(overview.site.name)}-${new Date()
     .toISOString()
-    .slice(0, 10)}.md`;
+    .slice(0, 10)}.pdf`;
 
-  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+  res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.send(markdown);
+  res.setHeader('Content-Length', pdf.length);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(pdf);
 });
 
 /* --------------------------------------------------------------- incidents */
