@@ -355,7 +355,7 @@ The integration suite runs against an isolated `construction_risk_test` database
 MongoDB server, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
 unless the database name contains `test`, so the development database is never touched.
 
-Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 15 frontend = 91 tests**, plus
+Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 16 frontend = 92 tests**, plus
 the scripted E2E below.
 
 ```bash
@@ -402,7 +402,7 @@ Safety Agents, S×L scoring, hazard CRUD/status, worker register + observation a
 repeat-violation escalation, evidence-based PPE alerts with occurrence tracking and review
 workflow, daily/weekly safety analytics, evidence-based Compliance Agent, explainable Insurance
 Agent, incident register, policy metadata, assessment history and resolution workflow,
-compliance reporting, annotated media, idempotency, 91 automated tests + scripted E2E.
+compliance reporting, annotated media, idempotency, 92 automated tests + scripted E2E.
 
 Not implemented (deliberately): LLM/LangGraph agents, cross-image worker re-identification
 (tracking is manual assignment), the M4 Reporting Agent / risk-intelligence engine / agent
