@@ -55,13 +55,6 @@ function formatDate(value) {
   });
 }
 
-function dateInput(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toISOString().slice(0, 10);
-}
-
 function money(value, currency) {
   if (value == null || value === '') return 'Not recorded';
   const number = Number(value);
@@ -116,14 +109,14 @@ export default function Compliance() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const policyPrefillSite = useRef(null);
+  const policyFormSite = useRef(null);
 
   const load = useCallback(async (selectedSite) => {
     if (!selectedSite) {
       setOverview(null);
       setHistory([]);
       setPolicyForm(emptyPolicyForm());
-      policyPrefillSite.current = null;
+      policyFormSite.current = null;
       setLoading(false);
       return;
     }
@@ -136,21 +129,13 @@ export default function Compliance() {
       ]);
       setOverview(overviewData);
       setHistory(historyData || []);
-      // Prefill the policy form only when the selected site changes. Reloading
-      // the overview after an assessment must not clobber a draft or restore a
-      // policy that was just saved.
-      if (policyPrefillSite.current !== selectedSite) {
-        policyPrefillSite.current = selectedSite;
-        const policy = overviewData.policy || {};
-        setPolicyForm({
-          insurer: policy.insurer || '',
-          policyNumber: policy.policyNumber || '',
-          coverageLimit: policy.coverageLimit ?? '',
-          currency: policy.currency || '',
-          validFrom: dateInput(policy.validFrom),
-          validTo: dateInput(policy.validTo),
-          notes: policy.notes || '',
-        });
+      // The policy form is a data-entry form, not a read-only view of the
+      // stored record. Clear it when the site changes so a draft cannot be
+      // submitted against another site. Reloading the same site after an
+      // assessment must not restore the policy that was just saved.
+      if (policyFormSite.current !== selectedSite) {
+        policyFormSite.current = selectedSite;
+        setPolicyForm(emptyPolicyForm());
       }
     } catch (err) {
       setError(errorMessage(err));

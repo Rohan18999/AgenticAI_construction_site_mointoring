@@ -758,7 +758,7 @@ describe('compliance & insurance page', () => {
     );
   });
 
-  test('clears the saved policy form and keeps it clear after re-assessment', async () => {
+  test('keeps the policy form empty and clears it after saving', async () => {
     const baseOverview = {
       site: { _id: 'site-1', name: 'Skyline' },
       assessment: null,
@@ -776,7 +776,15 @@ describe('compliance & insurance page', () => {
       },
       lastAssessedAt: null,
     };
-    let savedPolicy = null;
+    let savedPolicy = {
+      insurer: 'Existing Insurer',
+      policyNumber: 'OLD-1',
+      coverageLimit: 250000,
+      currency: 'INR',
+      validFrom: '2025-01-01T00:00:00.000Z',
+      validTo: '2026-01-01T00:00:00.000Z',
+      notes: 'Existing policy notes',
+    };
     api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
     api.getComplianceOverview.mockImplementation(async () => ({
       ...baseOverview,
@@ -797,6 +805,12 @@ describe('compliance & insurance page', () => {
 
     const user = userEvent.setup();
     expect(await screen.findByText('No compliance assessment yet')).toBeInTheDocument();
+
+    // A recorded policy is shown by the panel badge and cover summary, but the
+    // entry form itself always starts empty.
+    expect(screen.getByText('Recorded')).toBeInTheDocument();
+    expect(screen.getByLabelText('Insurer')).toHaveValue('');
+    expect(screen.getByLabelText('Policy number')).toHaveValue('');
 
     await user.type(screen.getByLabelText('Insurer'), 'SafeBuild Insurance');
     await user.type(screen.getByLabelText('Policy number'), 'POL-123');
