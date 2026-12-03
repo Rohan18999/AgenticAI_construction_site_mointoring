@@ -132,6 +132,8 @@ export const resolveComplianceCheck = (id, payload = {}) =>
   api.patch(`/compliance/checks/${id}/resolve`, payload).then(unwrap);
 export const getComplianceHistory = (siteId, limit = 10) =>
   api.get('/compliance/history', { params: { siteId, limit } }).then(unwrap);
+export const getComplianceAssessment = (id) =>
+  api.get(`/compliance/assessments/${id}`).then(unwrap);
 export const getInsuranceCase = (siteId) =>
   api.get('/compliance/insurance', { params: { siteId } }).then(unwrap);
 export const getInsurancePolicy = (siteId) =>
@@ -196,6 +198,7 @@ export default {
   getComplianceChecks,
   resolveComplianceCheck,
   getComplianceHistory,
+  getComplianceAssessment,
   getInsuranceCase,
   getInsurancePolicy,
   saveInsurancePolicy,

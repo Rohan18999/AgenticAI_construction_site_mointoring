@@ -2404,6 +2404,110 @@ select {
   border-color: #c9edd7;
 }
 
+.badge.status-expired {
+  color: var(--critical);
+  background: var(--critical-soft);
+  border-color: #f3c9c9;
+}
+
+.badge.status-upcoming {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: #f4e0bd;
+}
+
+.badge.status-missing {
+  color: var(--ink-500);
+  background: var(--surface-sunken);
+  border-color: var(--line);
+}
+
+.policy-summary,
+.policy-empty,
+.history-detail {
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.policy-summary {
+  margin-bottom: 16px;
+}
+
+.policy-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.policy-summary-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-800);
+}
+
+.policy-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 15px 0 0;
+}
+
+.policy-facts div {
+  min-width: 0;
+}
+
+.policy-facts dt {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.policy-facts dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--ink-700);
+  overflow-wrap: anywhere;
+}
+
+.policy-notes {
+  margin: 14px 0 0;
+}
+
+.policy-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  border-style: dashed;
+}
+
+.policy-empty .panel-note {
+  margin: 4px 0 8px;
+}
+
+.policy-form {
+  margin-top: 16px;
+  margin-bottom: 0;
+}
+
+.history-detail {
+  margin: 16px;
+}
+
+.history-detail .panel-heading {
+  margin-bottom: 12px;
+}
+
+.assessment-facts {
+  margin-top: 0;
+  margin-bottom: 15px;
+}
+
 .compliance-table td {
   vertical-align: top;
 }
@@ -2614,49 +2718,16 @@ select {
   gap: 12px;
 }
 
-.history-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.history-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.history-list li:last-child {
-  border-bottom: 0;
-}
-
-.history-list li div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.history-list strong {
-  font-size: 12.5px;
-  color: var(--ink-800);
-}
-
-.history-list span {
-  font-size: 11.5px;
-  color: var(--ink-400);
-}
-
 .data-gaps-panel {
   margin-bottom: 20px;
 }
 
 @media (max-width: 900px) {
   .m3-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .policy-facts {
     grid-template-columns: 1fr;
   }
 

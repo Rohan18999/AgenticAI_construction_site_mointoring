@@ -190,6 +190,28 @@ Indexes that matter:
 
 Deleting a site cascades to incidents, assessments, checks, insurance cases and the policy.
 
+### 5.1 Multiple-policy evaluation
+
+The current model deliberately stores **one policy record per site** (`InsurancePolicy.siteId` is
+unique), and `GET/PUT /compliance/policy` operate on that single record. The dashboard therefore
+presents one current-policy card and states that limitation explicitly.
+
+Supporting multiple policies would require backend work before the UI could list more than one:
+
+- replace the unique `siteId` index with a policy identifier and a compound index such as
+  `{siteId, policyNumber}` (or an explicit `isPrimary` flag);
+- add collection endpoints (`GET/POST /compliance/policies`, `PATCH/DELETE
+  /compliance/policies/:id`) while keeping the existing single-policy routes as compatibility
+  wrappers;
+- record which policy an assessment used, for example `InsuranceCase.policyId`, so historical
+  coverage snapshots remain explainable;
+- define how overlapping dates, lapsed policies and a primary policy are selected for the
+  Insurance Agent;
+- extend validation, cascade deletion, tests and the report to handle a list.
+
+Until those changes exist, the UI remains a single-policy design and does not imply that
+multiple policies are stored.
+
 ---
 
 ## 6. API
@@ -228,10 +250,16 @@ Route: `/compliance` (`frontend/src/pages/Compliance.jsx`).
 - **Assessment details:** every requirement with regulation, status, violation state, expandable
   evidence and a Resolve action.
 - **Incident register:** log an incident, view severity/status and close it.
-- **Policy record:** insurer, policy number, user-entered coverage limit, validity dates and notes.
+- **Current insurance policies:** the single policy record stored for the site, with insurer,
+  policy number, coverage limit, currency, validity dates and a live **Active / Expired /
+  Upcoming / Missing** status. The summary is read-only until **Edit policy** (or **Add policy**)
+  opens the existing form.
 - Both evidence forms are available before the first assessment, so a policy or incident can be
   recorded before the Compliance and Insurance Agents first run.
-- **Assessment history:** date, score, open violations and insurance risk.
+- **Assessment history:** historical runs, explicitly labelled as assessment results rather than
+  policies. Each row shows the assessment date, Insurance Risk Score, risk classification, Claim
+  Risk classification and compliance result; **View details** loads the stored checks and insurance
+  case through `GET /compliance/assessments/:id`.
 - **Report:** downloads `compliance-report-<site>-<date>.pdf`.
 
 ---

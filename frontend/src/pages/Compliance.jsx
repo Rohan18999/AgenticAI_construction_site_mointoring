@@ -14,6 +14,7 @@ import {
   downloadComplianceReport,
   errorMessage,
   getComplianceHistory,
+  getComplianceAssessment,
   getComplianceOverview,
   getSites,
   resolveComplianceCheck,
@@ -53,6 +54,52 @@ function formatDate(value) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function formatPolicyDate(value) {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Not recorded';
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  });
+}
+
+function dateInput(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+function policyDateKey(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+function todayDateKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function policyStatus(policy) {
+  if (!policy) return 'Missing';
+  const today = todayDateKey();
+  const validFrom = policyDateKey(policy.validFrom);
+  const validTo = policyDateKey(policy.validTo);
+  if (validTo && validTo < today) return 'Expired';
+  if (validFrom && validFrom > today) return 'Upcoming';
+  return 'Active';
+}
+
+function policyCoverage(policy) {
+  if (!policy || policy.coverageLimit == null) return 'Not recorded';
+  const amount = money(policy.coverageLimit, '');
+  return policy.currency ? `${amount} ${policy.currency}` : amount;
 }
 
 function money(value, currency) {
@@ -105,6 +152,10 @@ export default function Compliance() {
   const [history, setHistory] = useState([]);
   const [incidentForm, setIncidentForm] = useState(emptyIncidentForm);
   const [policyForm, setPolicyForm] = useState(emptyPolicyForm);
+  const [policyFormOpen, setPolicyFormOpen] = useState(false);
+  const [assessmentDetail, setAssessmentDetail] = useState(null);
+  const [detailBusy, setDetailBusy] = useState('');
+  const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -116,12 +167,17 @@ export default function Compliance() {
       setOverview(null);
       setHistory([]);
       setPolicyForm(emptyPolicyForm());
+      setPolicyFormOpen(false);
+      setAssessmentDetail(null);
+      setDetailError('');
       policyFormSite.current = null;
       setLoading(false);
       return;
     }
     setLoading(true);
     setError('');
+    setAssessmentDetail(null);
+    setDetailError('');
     try {
       const [overviewData, historyData] = await Promise.all([
         getComplianceOverview(selectedSite),
@@ -136,6 +192,7 @@ export default function Compliance() {
       if (policyFormSite.current !== selectedSite) {
         policyFormSite.current = selectedSite;
         setPolicyForm(emptyPolicyForm());
+        setPolicyFormOpen(false);
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -307,6 +364,7 @@ export default function Compliance() {
       setNotice('Policy record saved. Re-run the assessment to apply it.');
       await load(siteId);
       setPolicyForm(emptyPolicyForm());
+      setPolicyFormOpen(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -314,11 +372,63 @@ export default function Compliance() {
     }
   }
 
+  function startAddPolicy() {
+    setError('');
+    setNotice('');
+    setPolicyForm(emptyPolicyForm());
+    setPolicyFormOpen(true);
+  }
+
+  function startEditPolicy() {
+    const policy = overview?.policy;
+    if (!policy) {
+      startAddPolicy();
+      return;
+    }
+    setError('');
+    setNotice('');
+    setPolicyForm({
+      insurer: policy.insurer || '',
+      policyNumber: policy.policyNumber || '',
+      coverageLimit: policy.coverageLimit ?? '',
+      currency: policy.currency || '',
+      validFrom: dateInput(policy.validFrom),
+      validTo: dateInput(policy.validTo),
+      notes: policy.notes || '',
+    });
+    setPolicyFormOpen(true);
+  }
+
+  function cancelPolicyEdit() {
+    setPolicyFormOpen(false);
+    setPolicyForm(emptyPolicyForm());
+  }
+
+  async function viewAssessmentDetail(item) {
+    if (!item?._id) return;
+    setDetailBusy(item._id);
+    setDetailError('');
+    try {
+      const detail = await getComplianceAssessment(item._id);
+      setAssessmentDetail(detail);
+    } catch (err) {
+      setDetailError(errorMessage(err));
+    } finally {
+      setDetailBusy('');
+    }
+  }
+
+  function closeAssessmentDetail() {
+    setAssessmentDetail(null);
+    setDetailError('');
+  }
+
   if (loading) return <LoadingBlock label="Loading compliance intelligence…" />;
 
   const assessment = overview?.assessment || null;
   const checks = overview?.checks || [];
   const insurance = overview?.insurance || null;
+  const policy = overview?.policy || null;
   const categories = overview?.categories || [];
   const incidents = overview?.incidents || [];
   const kpis = overview?.kpis || {};
@@ -799,134 +909,375 @@ export default function Compliance() {
           )}
         </div>
 
-        <div className="panel">
+        <div className="panel" data-testid="current-insurance-policy">
           <div className="panel-heading">
             <div>
-              <div className="panel-title">Insurance policy on file</div>
+              <div className="panel-title">Current insurance policies</div>
               <p className="panel-note">
-                Coverage limits are stored only when you enter the real figure from the policy.
-                The platform will not estimate cover.
+                The current data model stores one policy record per site. Coverage limits are
+                shown only when entered from the policy document; the platform does not estimate
+                cover.
               </p>
             </div>
-            <span className="panel-count">{overview?.policy ? 'Recorded' : 'Not recorded'}</span>
+            <span className="panel-count">{policy ? '1 policy' : 'No policy'}</span>
           </div>
 
-          <form className="m3-form" onSubmit={savePolicy}>
-            <div className="m3-form-grid">
-              <label>
-                Insurer
-                <input
-                  value={policyForm.insurer}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, insurer: event.target.value }))
-                  }
-                  maxLength={160}
-                />
-              </label>
-              <label>
-                Policy number
-                <input
-                  value={policyForm.policyNumber}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, policyNumber: event.target.value }))
-                  }
-                  maxLength={120}
-                />
-              </label>
-              <label>
-                Coverage limit
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={policyForm.coverageLimit}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, coverageLimit: event.target.value }))
-                  }
-                  placeholder="From the policy document"
-                />
-              </label>
-              <label>
-                Currency
-                <input
-                  value={policyForm.currency}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, currency: event.target.value }))
-                  }
-                  maxLength={8}
-                  placeholder="e.g. INR"
-                />
-              </label>
-              <label>
-                Valid from
-                <input
-                  type="date"
-                  value={policyForm.validFrom}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, validFrom: event.target.value }))
-                  }
-                />
-              </label>
-              <label>
-                Valid to
-                <input
-                  type="date"
-                  value={policyForm.validTo}
-                  onChange={(event) =>
-                    setPolicyForm((prev) => ({ ...prev, validTo: event.target.value }))
-                  }
-                />
-              </label>
-            </div>
-            <label>
-              Policy notes
-              <textarea
-                value={policyForm.notes}
-                onChange={(event) =>
-                  setPolicyForm((prev) => ({ ...prev, notes: event.target.value }))
-                }
-                maxLength={2000}
-                placeholder="Exclusions, endorsements or claim contact details."
-              />
-            </label>
-            <div className="form-actions">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={!siteId || busy === 'policy'}
-              >
-                {busy === 'policy' ? 'Saving…' : 'Save policy'}
-              </button>
-              {overview?.policy ? (
-                <span className="panel-note">
-                  Recorded cover: {money(overview.policy.coverageLimit, overview.policy.currency)}
-                </span>
-              ) : null}
-            </div>
-          </form>
-
-          <h4 className="mini-heading">Assessment history</h4>
-          {history.length ? (
-            <ul className="history-list">
-              {history.map((item) => (
-                <li key={item._id}>
-                  <div>
-                    <strong>{formatDate(item.assessedAt)}</strong>
-                    <span>
-                      {item.complianceScore == null ? 'Score not verifiable' : `${item.complianceScore}% compliant`}
-                      {' · '}
-                      {item.openViolations} open violation(s)
-                    </span>
+          {policy ? (
+            <div className="policy-summary" data-testid="policy-summary">
+              <div className="policy-summary-head">
+                <div>
+                  <div className="policy-summary-title">
+                    {policy.insurer || 'Insurer not recorded'}
                   </div>
-                  {item.insurance ? <RiskBadge level={item.insurance.riskLevel} /> : null}
-                </li>
-              ))}
-            </ul>
+                  <span className="cell-sub">
+                    Policy {policy.policyNumber || 'number not recorded'}
+                  </span>
+                </div>
+                <StatusBadge status={policyStatus(policy)} />
+              </div>
+              <dl className="policy-facts">
+                <div>
+                  <dt>Insurer</dt>
+                  <dd>{policy.insurer || 'Not recorded'}</dd>
+                </div>
+                <div>
+                  <dt>Policy number</dt>
+                  <dd>{policy.policyNumber || 'Not recorded'}</dd>
+                </div>
+                <div>
+                  <dt>Coverage limit</dt>
+                  <dd>{policyCoverage(policy)}</dd>
+                </div>
+                <div>
+                  <dt>Currency</dt>
+                  <dd>{policy.currency || 'Not recorded'}</dd>
+                </div>
+                <div>
+                  <dt>Valid from</dt>
+                  <dd>{formatPolicyDate(policy.validFrom)}</dd>
+                </div>
+                <div>
+                  <dt>Expires</dt>
+                  <dd>{formatPolicyDate(policy.validTo)}</dd>
+                </div>
+              </dl>
+              {policy.notes ? (
+                <p className="panel-note policy-notes">Notes: {policy.notes}</p>
+              ) : null}
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small"
+                  onClick={startEditPolicy}
+                  disabled={busy === 'policy'}
+                >
+                  Edit policy
+                </button>
+              </div>
+            </div>
           ) : (
-            <p className="panel-note">No previous assessments.</p>
+            <div className="policy-empty" data-testid="policy-summary">
+              <StatusBadge status="Missing" />
+              <p className="panel-note">
+                No insurance policy is recorded for this site. Add the real policy details so the
+                next assessment can evaluate coverage.
+              </p>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-small"
+                  onClick={startAddPolicy}
+                  disabled={!siteId}
+                >
+                  Add policy
+                </button>
+              </div>
+            </div>
           )}
+
+          {policyFormOpen ? (
+            <form className="m3-form policy-form" onSubmit={savePolicy}>
+              <h4 className="mini-heading">{policy ? 'Edit policy' : 'Add policy'}</h4>
+              <div className="m3-form-grid">
+                <label>
+                  Insurer
+                  <input
+                    value={policyForm.insurer}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, insurer: event.target.value }))
+                    }
+                    maxLength={160}
+                  />
+                </label>
+                <label>
+                  Policy number
+                  <input
+                    value={policyForm.policyNumber}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, policyNumber: event.target.value }))
+                    }
+                    maxLength={120}
+                  />
+                </label>
+                <label>
+                  Coverage limit
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={policyForm.coverageLimit}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, coverageLimit: event.target.value }))
+                    }
+                    placeholder="From the policy document"
+                  />
+                </label>
+                <label>
+                  Currency
+                  <input
+                    value={policyForm.currency}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, currency: event.target.value }))
+                    }
+                    maxLength={8}
+                    placeholder="e.g. INR"
+                  />
+                </label>
+                <label>
+                  Valid from
+                  <input
+                    type="date"
+                    value={policyForm.validFrom}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, validFrom: event.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Valid to
+                  <input
+                    type="date"
+                    value={policyForm.validTo}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, validTo: event.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+              <label>
+                Policy notes
+                <textarea
+                  value={policyForm.notes}
+                  onChange={(event) =>
+                    setPolicyForm((prev) => ({ ...prev, notes: event.target.value }))
+                  }
+                  maxLength={2000}
+                  placeholder="Exclusions, endorsements or claim contact details."
+                />
+              </label>
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!siteId || busy === 'policy'}
+                >
+                  {busy === 'policy' ? 'Saving…' : 'Save policy'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={cancelPolicyEdit}
+                  disabled={busy === 'policy'}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : null}
         </div>
       </div>
+
+      <div className="panel table-panel" data-testid="assessment-history">
+        <div className="panel-heading">
+          <div>
+            <div className="panel-title">Assessment history</div>
+            <p className="panel-note">
+              Historical Compliance and Insurance Agent results, not insurance policies. Each run
+              records the exposure score and claim-risk classification at that point in time.
+            </p>
+          </div>
+          <span className="panel-count">{history.length} run(s)</span>
+        </div>
+
+        {history.length ? (
+          <div className="table-scroll">
+            <table className="data-table compact" data-testid="assessment-history-table">
+              <thead>
+                <tr>
+                  <th>Assessed</th>
+                  <th>Insurance risk score</th>
+                  <th>Risk classification</th>
+                  <th>Claim risk</th>
+                  <th>Compliance result</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((item) => (
+                  <tr key={item._id}>
+                    <td>{formatDate(item.assessedAt)}</td>
+                    <td>
+                      {item.insurance?.riskScore == null
+                        ? '—'
+                        : `${item.insurance.riskScore}/100`}
+                    </td>
+                    <td>
+                      {item.insurance?.riskLevel ? (
+                        <RiskBadge level={item.insurance.riskLevel} />
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      {item.insurance?.claimRisk ? (
+                        <RiskBadge level={item.insurance.claimRisk} />
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      <strong>
+                        {item.complianceScore == null
+                          ? 'Score not verifiable'
+                          : `${item.complianceScore}% compliant`}
+                      </strong>
+                      <span className="cell-sub">{item.openViolations} open violation(s)</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => viewAssessmentDetail(item)}
+                        disabled={detailBusy === item._id}
+                      >
+                        {detailBusy === item._id ? 'Loading…' : 'View details'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="panel-note">No previous assessments.</p>
+        )}
+
+        {detailError ? <ErrorBlock message={detailError} /> : null}
+
+        {assessmentDetail ? (
+          <div className="history-detail" data-testid="assessment-detail">
+            <div className="panel-heading">
+              <div>
+                <div className="panel-title">Assessment details</div>
+                <p className="panel-note">
+                  Historical run from {formatDate(assessmentDetail.assessment?.assessedAt)}. This
+                  is an assessment result, not an insurance policy.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                onClick={closeAssessmentDetail}
+              >
+                Close
+              </button>
+            </div>
+            <dl className="policy-facts assessment-facts">
+              <div>
+                <dt>Compliance score</dt>
+                <dd>
+                  {assessmentDetail.assessment?.complianceScore == null
+                    ? 'Not verifiable'
+                    : `${assessmentDetail.assessment.complianceScore}%`}
+                </dd>
+              </div>
+              <div>
+                <dt>Audit readiness</dt>
+                <dd>{assessmentDetail.assessment?.auditReadiness ?? 0}%</dd>
+              </div>
+              <div>
+                <dt>Open violations</dt>
+                <dd>{assessmentDetail.assessment?.openViolations ?? 0}</dd>
+              </div>
+              <div>
+                <dt>Insurance risk score</dt>
+                <dd>
+                  {assessmentDetail.insurance?.riskScore == null
+                    ? '—'
+                    : `${assessmentDetail.insurance.riskScore}/100`}
+                </dd>
+              </div>
+              <div>
+                <dt>Risk classification</dt>
+                <dd>
+                  {assessmentDetail.insurance?.riskLevel ? (
+                    <RiskBadge level={assessmentDetail.insurance.riskLevel} />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Claim risk</dt>
+                <dd>
+                  {assessmentDetail.insurance?.claimRisk ? (
+                    <RiskBadge level={assessmentDetail.insurance.claimRisk} />
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {assessmentDetail.checks?.length ? (
+              <div className="table-scroll">
+                <table
+                  className="data-table compact"
+                  data-testid="assessment-detail-checks"
+                >
+                  <thead>
+                    <tr>
+                      <th>Requirement</th>
+                      <th>Category</th>
+                      <th>Status</th>
+                      <th>Violation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {assessmentDetail.checks.map((check) => (
+                      <tr key={check._id || check.requirementKey}>
+                        <td>
+                          <strong>{check.requirementName}</strong>
+                          <span className="cell-sub">{check.regulation}</span>
+                        </td>
+                        <td>
+                          <span className="badge category">{check.category}</span>
+                        </td>
+                        <td>
+                          <StatusBadge status={check.status} />
+                        </td>
+                        <td>{check.violationStatus || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="panel-note">No checks were stored for this run.</p>
+            )}
+          </div>
+        ) : null}
+      </div>
+
 
       {assessment?.dataGaps?.length ? (
         <div className="panel data-gaps-panel">

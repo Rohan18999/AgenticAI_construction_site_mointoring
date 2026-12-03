@@ -40,6 +40,10 @@ and Insurance Agents.
 | --- | --- |
 | ![Compliance & insurance](docs/screenshots/compliance.png) | ![Compliance checks](docs/screenshots/compliance-checks.png) |
 
+| Current insurance policies and assessment history |
+| --- |
+| ![Current insurance policies and assessment history](docs/screenshots/compliance-policy-history.png) |
+
 The interface uses a neutral slate canvas, navy navigation and a safety-blue accent. Raw
 detections are teal, confirmed PPE hazards red, site-condition hazards amber, and `S × L = score`
 is shown on every hazard row. The Safety Intelligence page uses the same system for PPE
@@ -280,6 +284,10 @@ See [`docs/m3-flow.md`](docs/m3-flow.md) for the full rule catalogue, scoring an
 - **History and resolution.** Each run is stored with its checks and insurance case. Resolving a
   violation records the reviewer and note; a re-assessment keeps the resolution while the
   evidence fingerprint is unchanged and reopens it when new evidence appears.
+- **Current policy vs. history.** The dashboard separates the single policy on file — with live
+  `Active`, `Expired`, `Upcoming` or `Missing` status and an explicit edit flow — from historical
+  assessment runs, which show the Insurance Risk Score, risk classification and Claim Risk
+  recorded at that time. Historical rows can open the stored checks and insurance case.
 - **Reporting.** `GET /api/compliance/report` downloads a PDF report containing the
   executive summary, category breakdown, every check with evidence, violations and corrective
   actions, the insurance factor table, the incident register and limitations. The PDF is rendered
@@ -355,7 +363,7 @@ The integration suite runs against an isolated `construction_risk_test` database
 MongoDB server, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
 unless the database name contains `test`, so the development database is never touched.
 
-Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 16 frontend = 92 tests**, plus
+Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 17 frontend = 93 tests**, plus
 the scripted E2E below.
 
 ```bash
@@ -402,7 +410,7 @@ Safety Agents, S×L scoring, hazard CRUD/status, worker register + observation a
 repeat-violation escalation, evidence-based PPE alerts with occurrence tracking and review
 workflow, daily/weekly safety analytics, evidence-based Compliance Agent, explainable Insurance
 Agent, incident register, policy metadata, assessment history and resolution workflow,
-compliance reporting, annotated media, idempotency, 92 automated tests + scripted E2E.
+compliance reporting, annotated media, idempotency, 93 automated tests + scripted E2E.
 
 Not implemented (deliberately): LLM/LangGraph agents, cross-image worker re-identification
 (tracking is manual assignment), the M4 Reporting Agent / risk-intelligence engine / agent

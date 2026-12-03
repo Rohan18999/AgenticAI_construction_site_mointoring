@@ -35,6 +35,7 @@ vi.mock('../../services/api.js', () => ({
   getComplianceChecks: vi.fn(),
   resolveComplianceCheck: vi.fn(),
   getComplianceHistory: vi.fn(),
+  getComplianceAssessment: vi.fn(),
   getInsuranceCase: vi.fn(),
   getInsurancePolicy: vi.fn(),
   saveInsurancePolicy: vi.fn(),
@@ -685,7 +686,7 @@ describe('compliance & insurance page', () => {
         assessedAt: '2026-12-01T10:00:00.000Z',
         complianceScore: 82,
         openViolations: 1,
-        insurance: { riskLevel: 'Medium' },
+        insurance: { riskScore: 68, riskLevel: 'Medium', claimRisk: 'High' },
       },
     ]);
     api.runComplianceAssessment.mockResolvedValue({
@@ -695,6 +696,17 @@ describe('compliance & insurance page', () => {
     api.resolveComplianceCheck.mockResolvedValue({});
     api.createIncident.mockResolvedValue({});
     api.saveInsurancePolicy.mockResolvedValue({});
+    api.getComplianceAssessment.mockResolvedValue({
+      assessment: {
+        _id: 'assessment-1',
+        complianceScore: 82,
+        auditReadiness: 85,
+        openViolations: 1,
+        assessedAt: '2026-12-01T10:00:00.000Z',
+      },
+      checks: [nonCompliantCheck],
+      insurance: { riskScore: 68, riskLevel: 'Medium', claimRisk: 'High' },
+    });
 
     render(
       <MemoryRouter>
@@ -714,8 +726,22 @@ describe('compliance & insurance page', () => {
     expect(screen.getByTestId('compliance-checks-table')).toHaveTextContent(
       'Non-compliant',
     );
+    expect(screen.getByTestId('current-insurance-policy')).toHaveTextContent(
+      'No insurance policy is recorded',
+    );
+    expect(screen.getByTestId('assessment-history-table')).toHaveTextContent('68/100');
+    expect(screen.getByTestId('assessment-history-table')).toHaveTextContent('High');
 
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'View details' }));
+    expect(await screen.findByTestId('assessment-detail')).toHaveTextContent(
+      'Assessment details',
+    );
+    expect(screen.getByTestId('assessment-detail')).toHaveTextContent('68/100');
+    expect(screen.getByTestId('assessment-detail-checks')).toHaveTextContent(
+      'Head protection for exposed workers',
+    );
+
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() =>
       expect(api.runComplianceAssessment).toHaveBeenCalledWith('site-1', 'Supervisor'),
@@ -744,6 +770,7 @@ describe('compliance & insurance page', () => {
       ),
     );
 
+    await user.click(screen.getByRole('button', { name: 'Add policy' }));
     await user.type(screen.getByLabelText('Insurer'), 'SafeBuild Insurance');
     await user.type(screen.getByLabelText('Coverage limit'), '5000000');
     await user.click(screen.getByRole('button', { name: 'Save policy' }));
@@ -758,7 +785,7 @@ describe('compliance & insurance page', () => {
     );
   });
 
-  test('keeps the policy form empty and clears it after saving', async () => {
+  test('shows the recorded policy status and supports editing it', async () => {
     const baseOverview = {
       site: { _id: 'site-1', name: 'Skyline' },
       assessment: null,
@@ -781,8 +808,8 @@ describe('compliance & insurance page', () => {
       policyNumber: 'OLD-1',
       coverageLimit: 250000,
       currency: 'INR',
-      validFrom: '2025-01-01T00:00:00.000Z',
-      validTo: '2026-01-01T00:00:00.000Z',
+      validFrom: '2020-01-01T00:00:00.000Z',
+      validTo: '2099-01-01T00:00:00.000Z',
       notes: 'Existing policy notes',
     };
     api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
@@ -806,16 +833,26 @@ describe('compliance & insurance page', () => {
     const user = userEvent.setup();
     expect(await screen.findByText('No compliance assessment yet')).toBeInTheDocument();
 
-    // A recorded policy is shown by the panel badge and cover summary, but the
-    // entry form itself always starts empty.
-    expect(screen.getByText('Recorded')).toBeInTheDocument();
-    expect(screen.getByLabelText('Insurer')).toHaveValue('');
-    expect(screen.getByLabelText('Policy number')).toHaveValue('');
+    const summary = await screen.findByTestId('policy-summary');
+    expect(summary).toHaveTextContent('Existing Insurer');
+    expect(summary).toHaveTextContent('OLD-1');
+    expect(summary).toHaveTextContent('250,000 INR');
+    expect(summary).toHaveTextContent('Active');
+    // The entry form stays closed until the user chooses to edit.
+    expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Edit policy' }));
+    expect(screen.getByLabelText('Insurer')).toHaveValue('Existing Insurer');
+    expect(screen.getByLabelText('Policy number')).toHaveValue('OLD-1');
+    expect(screen.getByLabelText('Coverage limit')).toHaveValue(250000);
+    expect(screen.getByLabelText('Valid to')).toHaveValue('2099-01-01');
+
+    await user.clear(screen.getByLabelText('Insurer'));
     await user.type(screen.getByLabelText('Insurer'), 'SafeBuild Insurance');
+    await user.clear(screen.getByLabelText('Policy number'));
     await user.type(screen.getByLabelText('Policy number'), 'POL-123');
+    await user.clear(screen.getByLabelText('Coverage limit'));
     await user.type(screen.getByLabelText('Coverage limit'), '5000000');
-    await user.type(screen.getByLabelText('Policy notes'), 'Saved policy notes');
 
     savedPolicy = {
       insurer: 'SafeBuild Insurance',
@@ -823,7 +860,7 @@ describe('compliance & insurance page', () => {
       coverageLimit: 5000000,
       currency: 'INR',
       validFrom: '2026-01-01T00:00:00.000Z',
-      validTo: '2027-01-01T00:00:00.000Z',
+      validTo: '2099-01-01T00:00:00.000Z',
       notes: 'Saved policy notes',
     };
 
@@ -834,24 +871,76 @@ describe('compliance & insurance page', () => {
           siteId: 'site-1',
           insurer: 'SafeBuild Insurance',
           policyNumber: 'POL-123',
+          coverageLimit: 5000000,
         }),
       ),
     );
 
-    // Saving is a submit action, not an edit session: the fields must not be
-    // repopulated from the policy record that was just stored.
-    await waitFor(() => expect(screen.getByLabelText('Insurer')).toHaveValue(''));
-    expect(screen.getByLabelText('Policy number')).toHaveValue('');
-    expect(screen.getByLabelText('Policy notes')).toHaveValue('');
-    expect(screen.getByText(/Recorded cover:/)).toBeInTheDocument();
+    // Saving closes the form and the summary shows the updated policy.
+    await waitFor(() => expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument());
+    expect(screen.getByTestId('policy-summary')).toHaveTextContent('SafeBuild Insurance');
+    expect(screen.getByTestId('policy-summary')).toHaveTextContent('POL-123');
 
-    // Re-running the assessment reloads the overview but must not refill the
-    // form with the saved policy.
+    // Re-running the assessment reloads the overview without reopening the form.
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() => expect(api.runComplianceAssessment).toHaveBeenCalled());
     await waitFor(() => expect(api.getComplianceOverview).toHaveBeenCalledTimes(3));
-    expect(screen.getByLabelText('Insurer')).toHaveValue('');
-    expect(screen.getByLabelText('Policy number')).toHaveValue('');
+    expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument();
+    expect(screen.getByTestId('policy-summary')).toHaveTextContent('SafeBuild Insurance');
+  });
+
+  test('distinguishes expired and upcoming policies', async () => {
+    const makeOverview = (policy) => ({
+      site: { _id: 'site-1', name: 'Skyline' },
+      assessment: null,
+      checks: [],
+      categories: [],
+      insurance: null,
+      policy,
+      incidents: [],
+      kpis: {
+        complianceScore: null,
+        openViolations: 0,
+        insuranceRiskScore: null,
+        insuranceRiskLevel: null,
+        auditReadiness: 0,
+        hasAssessment: false,
+      },
+      lastAssessedAt: null,
+    });
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
+    api.getComplianceHistory.mockResolvedValue([]);
+
+    api.getComplianceOverview.mockResolvedValue(
+      makeOverview({
+        insurer: 'Expired Insurer',
+        policyNumber: 'EXP-1',
+        validFrom: '2020-01-01T00:00:00.000Z',
+        validTo: '2021-01-01T00:00:00.000Z',
+      }),
+    );
+    const first = render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('policy-summary')).toHaveTextContent('Expired');
+    first.unmount();
+
+    api.getComplianceOverview.mockResolvedValue(
+      makeOverview({
+        insurer: 'Upcoming Insurer',
+        policyNumber: 'UPC-1',
+        validFrom: '2099-01-01T00:00:00.000Z',
+        validTo: '2100-01-01T00:00:00.000Z',
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('policy-summary')).toHaveTextContent('Upcoming');
   });
 
   test('lets a new site record incidents and policy details before the first assessment', async () => {
@@ -886,6 +975,9 @@ describe('compliance & insurance page', () => {
     // Evidence capture must be possible before the first run, otherwise the
     // policy and incident inputs could never influence the initial assessment.
     expect(screen.getByLabelText('Incident type')).toBeInTheDocument();
+    expect(screen.getByText('Missing')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add policy' }));
     expect(screen.getByLabelText('Insurer')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download report' })).toBeDisabled();
   });
