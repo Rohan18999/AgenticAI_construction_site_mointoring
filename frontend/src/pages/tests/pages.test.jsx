@@ -758,6 +758,88 @@ describe('compliance & insurance page', () => {
     );
   });
 
+  test('clears the saved policy form and keeps it clear after re-assessment', async () => {
+    const baseOverview = {
+      site: { _id: 'site-1', name: 'Skyline' },
+      assessment: null,
+      checks: [],
+      categories: [],
+      insurance: null,
+      incidents: [],
+      kpis: {
+        complianceScore: null,
+        openViolations: 0,
+        insuranceRiskScore: null,
+        insuranceRiskLevel: null,
+        auditReadiness: 0,
+        hasAssessment: false,
+      },
+      lastAssessedAt: null,
+    };
+    let savedPolicy = null;
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
+    api.getComplianceOverview.mockImplementation(async () => ({
+      ...baseOverview,
+      policy: savedPolicy,
+    }));
+    api.getComplianceHistory.mockResolvedValue([]);
+    api.saveInsurancePolicy.mockResolvedValue({});
+    api.runComplianceAssessment.mockResolvedValue({
+      checks: [],
+      assessment: { openViolations: 0 },
+    });
+
+    render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    expect(await screen.findByText('No compliance assessment yet')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Insurer'), 'SafeBuild Insurance');
+    await user.type(screen.getByLabelText('Policy number'), 'POL-123');
+    await user.type(screen.getByLabelText('Coverage limit'), '5000000');
+    await user.type(screen.getByLabelText('Policy notes'), 'Saved policy notes');
+
+    savedPolicy = {
+      insurer: 'SafeBuild Insurance',
+      policyNumber: 'POL-123',
+      coverageLimit: 5000000,
+      currency: 'INR',
+      validFrom: '2026-01-01T00:00:00.000Z',
+      validTo: '2027-01-01T00:00:00.000Z',
+      notes: 'Saved policy notes',
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() =>
+      expect(api.saveInsurancePolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: 'site-1',
+          insurer: 'SafeBuild Insurance',
+          policyNumber: 'POL-123',
+        }),
+      ),
+    );
+
+    // Saving is a submit action, not an edit session: the fields must not be
+    // repopulated from the policy record that was just stored.
+    await waitFor(() => expect(screen.getByLabelText('Insurer')).toHaveValue(''));
+    expect(screen.getByLabelText('Policy number')).toHaveValue('');
+    expect(screen.getByLabelText('Policy notes')).toHaveValue('');
+    expect(screen.getByText(/Recorded cover:/)).toBeInTheDocument();
+
+    // Re-running the assessment reloads the overview but must not refill the
+    // form with the saved policy.
+    await user.click(screen.getByRole('button', { name: 'Run assessment' }));
+    await waitFor(() => expect(api.runComplianceAssessment).toHaveBeenCalled());
+    await waitFor(() => expect(api.getComplianceOverview).toHaveBeenCalledTimes(3));
+    expect(screen.getByLabelText('Insurer')).toHaveValue('');
+    expect(screen.getByLabelText('Policy number')).toHaveValue('');
+  });
+
   test('lets a new site record incidents and policy details before the first assessment', async () => {
     api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
     api.getComplianceOverview.mockResolvedValue({

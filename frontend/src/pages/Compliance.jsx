@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -116,11 +116,14 @@ export default function Compliance() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const policyPrefillSite = useRef(null);
 
   const load = useCallback(async (selectedSite) => {
     if (!selectedSite) {
       setOverview(null);
       setHistory([]);
+      setPolicyForm(emptyPolicyForm());
+      policyPrefillSite.current = null;
       setLoading(false);
       return;
     }
@@ -133,16 +136,22 @@ export default function Compliance() {
       ]);
       setOverview(overviewData);
       setHistory(historyData || []);
-      const policy = overviewData.policy || {};
-      setPolicyForm({
-        insurer: policy.insurer || '',
-        policyNumber: policy.policyNumber || '',
-        coverageLimit: policy.coverageLimit ?? '',
-        currency: policy.currency || '',
-        validFrom: dateInput(policy.validFrom),
-        validTo: dateInput(policy.validTo),
-        notes: policy.notes || '',
-      });
+      // Prefill the policy form only when the selected site changes. Reloading
+      // the overview after an assessment must not clobber a draft or restore a
+      // policy that was just saved.
+      if (policyPrefillSite.current !== selectedSite) {
+        policyPrefillSite.current = selectedSite;
+        const policy = overviewData.policy || {};
+        setPolicyForm({
+          insurer: policy.insurer || '',
+          policyNumber: policy.policyNumber || '',
+          coverageLimit: policy.coverageLimit ?? '',
+          currency: policy.currency || '',
+          validFrom: dateInput(policy.validFrom),
+          validTo: dateInput(policy.validTo),
+          notes: policy.notes || '',
+        });
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -312,6 +321,7 @@ export default function Compliance() {
       });
       setNotice('Policy record saved. Re-run the assessment to apply it.');
       await load(siteId);
+      setPolicyForm(emptyPolicyForm());
     } catch (err) {
       setError(errorMessage(err));
     } finally {
