@@ -1,8 +1,12 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import multer from 'multer';
+import config from '../config/index.js';
+import { uploadRateLimit } from '../middleware/rateLimit.js';
 import Site from '../models/Site.js';
 import Incident from '../models/Incident.js';
 import InsurancePolicy from '../models/InsurancePolicy.js';
+import InsuranceDocument from '../models/InsuranceDocument.js';
 import ComplianceAssessment from '../models/ComplianceAssessment.js';
 import ComplianceCheck from '../models/ComplianceCheck.js';
 import InsuranceCase from '../models/InsuranceCase.js';
@@ -17,11 +21,50 @@ import {
   latestAssessment,
 } from '../services/compliance.js';
 import { buildReportPdf } from '../services/complianceReportPdf.js';
+import {
+  loadSitePolicies,
+  selectPrimaryPolicy,
+} from '../services/insurancePolicies.js';
+import {
+  createInsuranceDocument,
+  listInsuranceDocuments,
+  getInsuranceDocument,
+  confirmInsuranceExtraction,
+  discardInsuranceDocument,
+  removeInsuranceDocument,
+  resolveInsuranceSourceFile,
+} from '../services/insuranceDocuments.js';
 
 export const complianceRouter = express.Router();
 
 const INCIDENT_SEVERITIES = ['Low', 'Medium', 'High', 'Critical'];
 const INCIDENT_STATUSES = ['Open', 'Under Review', 'Closed'];
+
+const insuranceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.upload.maxInsuranceBytes, files: 1 },
+});
+
+function handleInsuranceUpload(req, res, next) {
+  insuranceUpload.single('document')(req, res, (error) => {
+    if (!error) return next();
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      return next(
+        ApiError.badRequest(
+          `The PDF is too large. Maximum is ${Math.round(
+            config.upload.maxInsuranceBytes / 1024 / 1024,
+          )} MB.`,
+        ),
+      );
+    }
+    if (error.code === 'LIMIT_UNEXPECTED_FILE') {
+      return next(
+        ApiError.badRequest('Unexpected file field. Use the multipart field name "document".'),
+      );
+    }
+    return next(ApiError.badRequest(error.message || 'The PDF could not be uploaded.'));
+  });
+}
 
 function validObjectId(value, label) {
   if (!mongoose.isValidObjectId(value)) throw ApiError.badRequest(`Invalid ${label}`);
@@ -33,6 +76,101 @@ function parseDate(value, label) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) throw ApiError.badRequest(`Invalid ${label}`);
   return date;
+}
+
+const POLICY_TEXT_FIELDS = {
+  insurer: 160,
+  policyName: 160,
+  policyNumber: 120,
+  policyType: 120,
+  insuredParty: 200,
+  projectDetails: 500,
+  coverageConditions: 4000,
+  exclusions: 4000,
+  otherInfo: 4000,
+  notes: 2000,
+};
+
+function policyUpdates(body = {}, { partial = false } = {}) {
+  const updates = {};
+  const shouldSet = (field) => !partial || body[field] !== undefined;
+
+  Object.entries(POLICY_TEXT_FIELDS).forEach(([field, maxLength]) => {
+    if (shouldSet(field)) {
+      updates[field] = String(body[field] || '').trim().slice(0, maxLength);
+    }
+  });
+
+  if (shouldSet('coverageLimit')) {
+    if (
+      body.coverageLimit === undefined ||
+      body.coverageLimit === null ||
+      body.coverageLimit === ''
+    ) {
+      updates.coverageLimit = null;
+    } else {
+      const coverageLimit = Number(body.coverageLimit);
+      if (!Number.isFinite(coverageLimit) || coverageLimit < 0) {
+        throw ApiError.badRequest('coverageLimit must be a non-negative number');
+      }
+      updates.coverageLimit = coverageLimit;
+    }
+  }
+  if (shouldSet('currency')) {
+    updates.currency = String(body.currency || '').trim().slice(0, 8);
+  }
+  if (shouldSet('validFrom')) updates.validFrom = parseDate(body.validFrom, 'validFrom');
+  if (shouldSet('validTo')) updates.validTo = parseDate(body.validTo, 'validTo');
+  if (shouldSet('updatedBy')) {
+    updates.updatedBy = String(body.updatedBy || 'Supervisor').trim().slice(0, 120);
+  } else if (!partial) {
+    updates.updatedBy = 'Supervisor';
+  }
+  if (body.verificationStatus !== undefined && !partial) {
+    const status = String(body.verificationStatus);
+    if (!['Confirmed', 'Requires Review'].includes(status)) {
+      throw ApiError.badRequest('verificationStatus must be Confirmed or Requires Review');
+    }
+    updates.verificationStatus = status;
+  }
+
+  return updates;
+}
+
+function assertPolicyDates(values = {}) {
+  const from = values.validFrom ? new Date(values.validFrom) : null;
+  const to = values.validTo ? new Date(values.validTo) : null;
+  if (from && to && to.getTime() < from.getTime()) {
+    throw ApiError.badRequest('validTo cannot be before validFrom');
+  }
+}
+
+function policyNumberKey(value) {
+  return String(value || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+/**
+ * Refuse an exact policy-number duplicate for the same site. Numbers are
+ * compared case-insensitively; a missing number is not treated as a duplicate
+ * because real documents sometimes omit it and the reviewer can still add it.
+ */
+async function assertNoDuplicatePolicy(siteId, policyNumber, excludeId = null) {
+  const key = policyNumberKey(policyNumber);
+  if (!key) return;
+  const query = {
+    siteId,
+    policyNumber: { $regex: `^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, $options: 'i' },
+  };
+  if (excludeId) query._id = { $ne: excludeId };
+  const existing = await InsurancePolicy.findOne(query).select('_id policyNumber').lean();
+  if (existing) {
+    throw ApiError.conflict(
+      `A policy with number ${policyNumber} is already recorded for this site`,
+    );
+  }
 }
 
 function requireSiteId(req) {
@@ -161,6 +299,7 @@ complianceRouter.get('/report', async (req, res) => {
     insurance: overview.insurance,
     incidents: overview.incidents,
     policy: overview.policy,
+    policies: overview.policies,
   });
   const filename = `compliance-report-${slugify(overview.site.name)}-${new Date()
     .toISOString()
@@ -257,9 +396,85 @@ complianceRouter.patch('/incidents/:id', async (req, res) => {
 
 /* ------------------------------------------------------------------ policy */
 
+complianceRouter.get('/policies', async (req, res) => {
+  const siteId = requireSiteId(req);
+  // Listing is site-scoped and returns an empty collection for a site that no
+  // longer exists, matching the other list endpoints used by cascade checks.
+  res.json(await loadSitePolicies(siteId));
+});
+
+complianceRouter.post('/policies', async (req, res) => {
+  const siteId = requireSiteId(req);
+  const site = await Site.findById(siteId).select('_id');
+  if (!site) throw ApiError.notFound('Site not found');
+
+  const updates = policyUpdates(req.body);
+  assertPolicyDates(updates);
+  await assertNoDuplicatePolicy(siteId, updates.policyNumber);
+
+  const policy = await InsurancePolicy.create({
+    siteId,
+    verificationStatus: 'Confirmed',
+    ...updates,
+  });
+  res.status(201).json(policy);
+});
+
+complianceRouter.patch('/policies/:id', async (req, res) => {
+  validObjectId(req.params.id, 'policy id');
+  const siteId = requireSiteId(req);
+  const site = await Site.findById(siteId).select('_id');
+  if (!site) throw ApiError.notFound('Site not found');
+
+  const existing = await InsurancePolicy.findOne({
+    _id: req.params.id,
+    siteId,
+  }).lean();
+  if (!existing) throw ApiError.notFound('Insurance policy not found');
+
+  const updates = policyUpdates(req.body, { partial: true });
+  assertPolicyDates({
+    validFrom: updates.validFrom !== undefined ? updates.validFrom : existing.validFrom,
+    validTo: updates.validTo !== undefined ? updates.validTo : existing.validTo,
+  });
+  if (updates.policyNumber !== undefined) {
+    await assertNoDuplicatePolicy(siteId, updates.policyNumber, existing._id);
+  }
+
+  const policy = await InsurancePolicy.findByIdAndUpdate(existing._id, updates, {
+    new: true,
+    runValidators: true,
+  });
+  res.json(policy);
+});
+
+complianceRouter.delete('/policies/:id', async (req, res) => {
+  validObjectId(req.params.id, 'policy id');
+  const siteId = requireSiteId(req);
+  const site = await Site.findById(siteId).select('_id');
+  if (!site) throw ApiError.notFound('Site not found');
+
+  const policy = await InsurancePolicy.findOneAndDelete({
+    _id: req.params.id,
+    siteId,
+  });
+  if (!policy) throw ApiError.notFound('Insurance policy not found');
+
+  await InsuranceDocument.updateMany(
+    { confirmedPolicyIds: policy._id },
+    { $pull: { confirmedPolicyIds: policy._id } },
+  );
+  res.json({ removed: true, policyId: policy._id });
+});
+
+/**
+ * Compatibility endpoint for clients that only know the single-policy shape.
+ * It always reads/writes the policy the agent would select for assessment.
+ */
 complianceRouter.get('/policy', async (req, res) => {
   const siteId = requireSiteId(req);
-  const policy = await InsurancePolicy.findOne({ siteId }).lean();
+  const policies = await loadSitePolicies(siteId);
+  const policy = selectPrimaryPolicy(policies);
   res.json(policy || null);
 });
 
@@ -268,36 +483,103 @@ complianceRouter.put('/policy', async (req, res) => {
   const site = await Site.findById(siteId).select('_id');
   if (!site) throw ApiError.notFound('Site not found');
 
-  let coverageLimit = null;
-  if (
-    req.body?.coverageLimit !== undefined &&
-    req.body.coverageLimit !== null &&
-    req.body.coverageLimit !== ''
-  ) {
-    coverageLimit = Number(req.body.coverageLimit);
-    if (!Number.isFinite(coverageLimit) || coverageLimit < 0) {
-      throw ApiError.badRequest('coverageLimit must be a non-negative number');
+  const policies = await loadSitePolicies(siteId);
+  const primary = selectPrimaryPolicy(policies);
+  const updates = policyUpdates(req.body);
+
+  if (primary) {
+    assertPolicyDates({
+      validFrom: updates.validFrom,
+      validTo: updates.validTo,
+    });
+    if (updates.policyNumber) {
+      await assertNoDuplicatePolicy(siteId, updates.policyNumber, primary._id);
     }
+    const policy = await InsurancePolicy.findByIdAndUpdate(primary._id, updates, {
+      new: true,
+      runValidators: true,
+    });
+    res.json(policy);
+    return;
   }
 
-  const updates = {
-    insurer: String(req.body?.insurer || '').trim().slice(0, 160),
-    policyNumber: String(req.body?.policyNumber || '').trim().slice(0, 120),
-    coverageLimit,
-    currency: String(req.body?.currency || '').trim().slice(0, 8),
-    validFrom: parseDate(req.body?.validFrom, 'validFrom'),
-    validTo: parseDate(req.body?.validTo, 'validTo'),
-    notes: String(req.body?.notes || '').trim().slice(0, 2000),
-    updatedBy: String(req.body?.updatedBy || 'Supervisor').trim().slice(0, 120),
-  };
-
-  const policy = await InsurancePolicy.findOneAndUpdate({ siteId }, updates, {
-    new: true,
-    upsert: true,
-    runValidators: true,
-    setDefaultsOnInsert: true,
+  assertPolicyDates(updates);
+  await assertNoDuplicatePolicy(siteId, updates.policyNumber);
+  const policy = await InsurancePolicy.create({
+    siteId,
+    verificationStatus: 'Confirmed',
+    ...updates,
   });
   res.json(policy);
+});
+
+/* ---------------------------------------------------------- PDF documents */
+
+complianceRouter.get('/documents', async (req, res) => {
+  const siteId = requireSiteId(req);
+  // Same as the other site-scoped list endpoints: an unknown site yields an
+  // empty collection so cleanup can be verified after a cascade delete.
+  res.json(await listInsuranceDocuments(siteId));
+});
+
+complianceRouter.post(
+  '/documents',
+  uploadRateLimit,
+  handleInsuranceUpload,
+  async (req, res) => {
+    const siteId = requireSiteId(req);
+    const site = await Site.findById(siteId).select('_id');
+    if (!site) throw ApiError.notFound('Site not found');
+    if (!req.file) throw ApiError.badRequest('Upload a PDF document.');
+
+    const document = await createInsuranceDocument(siteId, req.file, {
+      uploadedBy: req.body?.uploadedBy || 'Supervisor',
+    });
+    res.status(201).json(document);
+  },
+);
+
+complianceRouter.get('/documents/:id', async (req, res) => {
+  const siteId = requireSiteId(req);
+  res.json(await getInsuranceDocument(req.params.id, siteId));
+});
+
+complianceRouter.post('/documents/:id/confirm', async (req, res) => {
+  const siteId = requireSiteId(req);
+  const result = await confirmInsuranceExtraction(req.params.id, siteId, req.body);
+  res.status(201).json(result);
+});
+
+complianceRouter.post('/documents/:id/discard', async (req, res) => {
+  const siteId = requireSiteId(req);
+  res.json(
+    await discardInsuranceDocument(req.params.id, siteId, {
+      reviewedBy: req.body?.reviewedBy,
+    }),
+  );
+});
+
+complianceRouter.delete('/documents/:id', async (req, res) => {
+  const siteId = requireSiteId(req);
+  res.json(await removeInsuranceDocument(req.params.id, siteId));
+});
+
+complianceRouter.get('/documents/:id/file', async (req, res, next) => {
+  const siteId = requireSiteId(req);
+  const { absolutePath, filename } = await resolveInsuranceSourceFile(
+    req.params.id,
+    siteId,
+  );
+  const safeName = String(filename).replace(/[^A-Za-z0-9._-]+/g, '_') || 'policy.pdf';
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(absolutePath, (error) => {
+    if (!error) return;
+    if (res.headersSent) return;
+    next(error.code === 'ENOENT' ? ApiError.notFound('Source document not found') : error);
+  });
 });
 
 export default complianceRouter;

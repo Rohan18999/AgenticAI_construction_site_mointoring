@@ -17,10 +17,13 @@ AI-powered construction-site monitoring. Upload a site photo or video clip and t
    per-requirement findings with traceable evidence, corrective actions and an audit-readiness
    score;
 6. runs an **Insurance Agent** that scores 0–100 exposure from hazards, incidents, PPE results and
-   compliance findings — never inventing premiums, claim amounts or coverage limits;
-7. shows stats, charts, annotated evidence, video timelines, worker assignment, alert review,
-   compliance checks and insurance assessments in a **React** dashboard, with a downloadable
-   compliance report.
+   compliance findings across every confirmed policy — never inventing premiums, claim amounts or
+   coverage limits;
+7. extracts insurance policy candidates from uploaded PDFs (text layer + Tesseract OCR), requires
+   human review before an extraction counts as verified, and supports multiple policies per site;
+8. shows stats, charts, annotated evidence, video timelines, worker assignment, alert review,
+   compliance checks, policy documents and insurance assessments in a **React** dashboard, with a
+   downloadable compliance report.
 
 This is the surviving dataset/checkpoint from `Downloads/constuction_site`, rebuilt as a
 faithful M1 flow and extended with the M2 Safety Agent, Safety Analytics and the M3 Compliance
@@ -148,10 +151,12 @@ ai-service/            FastAPI + Ultralytics perception service
   app/routers/analyze.py POST /analyze and POST /analyze-video
   app/services/detector.py validate → predict (PPE + env) → annotate
   app/services/video.py   frame sampling → per-frame inference → track aggregation
+  app/services/insurance.py PDF text/OCR extraction and multi-policy segmentation
   app/services/model_manager.py load both checkpoints once at startup
+  app/routers/insurance.py POST /insurance/extract
   models/ppe_v1.pt      fine-tuned YOLOv8 PPE checkpoint (12 active classes)
   models/env_v1.pt      dedicated YOLOv8 site-condition checkpoint (8 classes)
-  tests/                16 pytest tests
+  tests/                22 pytest tests
 backend/               Node/Express API
   src/agents/siteRiskAgent.js      deterministic hazard agent
   src/agents/safetyAgent.js        deterministic worker PPE agent
@@ -165,23 +170,26 @@ backend/               Node/Express API
   src/services/monitoring.js       upload pipeline, dedupe, safety alert upserts
   src/services/safetyWorkers.js    worker assignment, repeat-violation history
   src/services/compliance.js       evidence collection, assessment runs, reports
+  src/services/insurancePolicies.js multi-policy status, ordering and primary selection
+  src/services/insuranceDocuments.js PDF upload, review/confirm, secure source retrieval
   src/services/aiService.js        FastAPI client + error mapping
   src/services/storage.js          UUID files, path-traversal-safe resolution
   src/models/                      Site, MonitoringImage, Hazard, Worker,
                                    SafetyAssessment, SafetyAlert, Incident,
                                    ComplianceAssessment, ComplianceCheck,
-                                   InsuranceCase, InsurancePolicy
+                                   InsuranceCase, InsurancePolicy, InsuranceDocument
   src/routes/                      sites, monitoring, hazards, safety, compliance,
                                    dashboard, health
   scripts/recompute-safety.js      rebuild safety records after a rules upgrade
-  tests/                           42 agent/scoring + 18 API integration tests
+  scripts/migrate-insurance-policies.js  remove the legacy single-policy index
+  tests/                           45 agent/scoring + 29 API/document tests
 frontend/              React + Vite dashboard
   src/pages/                       Dashboard, Sites, Monitoring, Hazards,
                                    HazardDetail, Safety, Compliance
   src/components/BoundingBoxes.jsx letterbox-safe overlay of raw detections
   src/components/VideoPlayer.jsx   video playback + nearest-sampled-frame overlay
   src/components/Layout.jsx        application shell and navigation
-  src/pages/tests/                 15 Vitest tests
+  src/pages/tests/                 18 Vitest tests
 uploads/               original/ and annotated/ server-generated files
 docs/model.md          checkpoint, dataset and metric provenance
 docs/m2-safety.md      Safety Agent rules, alerts and analytics semantics
@@ -281,17 +289,27 @@ See [`docs/m3-flow.md`](docs/m3-flow.md) for the full rule catalogue, scoring an
 - **Insurance exposure** is a 0–100 model: hazards 30%, incidents 30%, PPE compliance 15%,
   compliance findings 15%, policy status 10%. It never estimates premiums, claim amounts or
   financial losses. Policy limits are shown only when a user enters the real figure.
+- **Multiple policies.** A site can hold several confirmed policies. Every assessment evaluates
+  all of them and snapshots each record, flagging expired, upcoming, incomplete and unreviewed
+  documents. Primary selection is deterministic (latest active expiry, then earliest upcoming,
+  then most recent expiry).
+- **PDF intake and review.** Uploaded PDFs are byte-validated, size-limited, hashed for duplicate
+  prevention, stored with server-generated names and parsed locally with PyMuPDF + Tesseract OCR.
+  Combined PDFs can yield several policy candidates. Nothing is verified until a reviewer checks
+  the fields, missing-field indicators, source pages and source text, then confirms or discards.
+  Password-protected, corrupt and unreadable PDFs are rejected.
 - **History and resolution.** Each run is stored with its checks and insurance case. Resolving a
   violation records the reviewer and note; a re-assessment keeps the resolution while the
   evidence fingerprint is unchanged and reopens it when new evidence appears.
-- **Current policy vs. history.** The dashboard separates the single policy on file — with live
-  `Active`, `Expired`, `Upcoming` or `Missing` status and an explicit edit flow — from historical
-  assessment runs, which show the Insurance Risk Score, risk classification and Claim Risk
-  recorded at that time. Historical rows can open the stored checks and insurance case.
+- **Policies vs. history.** The dashboard lists current policies separately from assessment runs.
+  Policies show live `Active`, `Expired`, `Upcoming` or `Missing` status plus source PDF, edit and
+  remove actions. Historical rows show the Insurance Risk Score, risk classification and Claim
+  Risk recorded at that time and can open the stored checks and insurance case.
 - **Reporting.** `GET /api/compliance/report` downloads a PDF report containing the
   executive summary, category breakdown, every check with evidence, violations and corrective
-  actions, the insurance factor table, the incident register and limitations. The PDF is rendered
-  server-side from the stored assessment, so the download is deterministic and needs no browser.
+  actions, the confirmed-policy table, the insurance factor table, the incident register and
+  limitations. The PDF is rendered server-side from the stored assessment, so the download is
+  deterministic and needs no browser.
 
 ---
 
@@ -331,7 +349,14 @@ All endpoints under `/api`.
 | GET | `/compliance/report?siteId=` | Download the PDF report (`format=json` for structured data) |
 | POST/GET | `/compliance/incidents` | Create / list incidents (`siteId`, `status`, `severity`) |
 | PATCH | `/compliance/incidents/:id` | Update status/description/reporter; closing stamps the reviewer |
-| GET/PUT | `/compliance/policy` | Read / upsert the site policy record (user-supplied values only) |
+| GET/POST | `/compliance/policies` | List / add confirmed policy records (`siteId`) |
+| PATCH/DELETE | `/compliance/policies/:id` | Update / remove one policy record |
+| GET/PUT | `/compliance/policy` | Compatibility read / upsert for the selected policy |
+| GET/POST | `/compliance/documents` | List uploaded PDFs / upload a PDF (`document` multipart field) |
+| GET/DELETE | `/compliance/documents/:id` | Document detail / remove PDF and unlink policies |
+| POST | `/compliance/documents/:id/confirm` | Confirm reviewed extraction into policy records |
+| POST | `/compliance/documents/:id/discard` | Discard an unreviewed extraction |
+| GET | `/compliance/documents/:id/file` | Site-scoped source PDF download |
 | GET | `/dashboard/overview` | Stat cards |
 | GET | `/dashboard/risk-distribution` | Pie chart data |
 | GET | `/dashboard/category-distribution?siteId=` | Category bars (global or per-site) |
@@ -346,13 +371,13 @@ AI service: `GET /health`, `GET /model-info`, `POST /analyze` (multipart `image`
 ## Tests
 
 ```bash
-# Backend — 42 agent/scoring tests + 18 API integration tests (isolated MongoDB)
+# Backend — 45 agent/scoring tests + 29 API/document tests (isolated MongoDB)
 cd backend && npm test
 
-# AI service — 16 pytest tests (loads the real checkpoints)
+# AI service — 22 pytest tests (loads the real checkpoints + PDF/OCR extraction)
 cd ai-service && ./.venv/bin/pytest -q
 
-# Frontend — 15 Vitest tests
+# Frontend — 18 Vitest tests
 cd frontend && npm test
 
 # Full scripted E2E against running services (M1 + M2 + M3)
@@ -363,7 +388,7 @@ The integration suite runs against an isolated `construction_risk_test` database
 MongoDB server, derived from `MONGODB_URI` (override with `MONGODB_URI_TEST`). It refuses to run
 unless the database name contains `test`, so the development database is never touched.
 
-Totals: **42 agent/scoring + 18 API integration + 16 AI-service + 17 frontend = 93 tests**, plus
+Totals: **45 agent/scoring + 29 API/document + 22 AI-service + 18 frontend = 114 tests**, plus
 the scripted E2E below.
 
 ```bash
@@ -384,7 +409,10 @@ Indexes that matter for correctness:
 - `SafetyAlert {dedupeKey}` unique — no duplicate alerts for the same observation/violation.
 - `Worker {siteId, code}` unique (partial, non-empty codes) — worker register integrity.
 - `ComplianceCheck {assessmentId, requirementKey}` unique — one finding per requirement per run.
-- `InsurancePolicy {siteId}` unique — one policy record per site.
+- `InsurancePolicy {siteId, validTo, updatedAt}` — multiple policies per site, ordered by expiry.
+- `InsuranceDocument {siteId, sha256}` unique — the same PDF cannot be stored twice per site.
+- Legacy databases: `npm run migrate:insurance-policies` (also run automatically at startup via
+  `syncIndexes()`) removes the old unique `siteId` index from `insurance_policies`.
 
 ---
 
@@ -409,8 +437,9 @@ dual-checkpoint detection (PPE + dedicated site-condition/electrical), rule-base
 Safety Agents, S×L scoring, hazard CRUD/status, worker register + observation assignment,
 repeat-violation escalation, evidence-based PPE alerts with occurrence tracking and review
 workflow, daily/weekly safety analytics, evidence-based Compliance Agent, explainable Insurance
-Agent, incident register, policy metadata, assessment history and resolution workflow,
-compliance reporting, annotated media, idempotency, 93 automated tests + scripted E2E.
+Agent, multi-policy management, PDF policy extraction with OCR and human review, incident
+register, assessment history and resolution workflow, compliance reporting, annotated media,
+idempotency, 114 automated tests + scripted E2E.
 
 Not implemented (deliberately): LLM/LangGraph agents, cross-image worker re-identification
 (tracking is manual assignment), the M4 Reporting Agent / risk-intelligence engine / agent

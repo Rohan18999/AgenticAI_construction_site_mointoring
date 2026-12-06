@@ -140,6 +140,43 @@ export const getInsurancePolicy = (siteId) =>
   api.get('/compliance/policy', { params: { siteId } }).then(unwrap);
 export const saveInsurancePolicy = (payload) =>
   api.put('/compliance/policy', payload).then(unwrap);
+export const getInsurancePolicies = (siteId) =>
+  api.get('/compliance/policies', { params: { siteId } }).then(unwrap);
+export const createInsurancePolicy = (payload) =>
+  api.post('/compliance/policies', payload).then(unwrap);
+export const updateInsurancePolicy = (id, payload) =>
+  api.patch(`/compliance/policies/${id}`, payload).then(unwrap);
+export const deleteInsurancePolicy = (id, siteId) =>
+  api.delete(`/compliance/policies/${id}`, { params: { siteId } }).then(unwrap);
+
+export const getInsuranceDocuments = (siteId) =>
+  api.get('/compliance/documents', { params: { siteId } }).then(unwrap);
+export const getInsuranceDocument = (id, siteId) =>
+  api.get(`/compliance/documents/${id}`, { params: { siteId } }).then(unwrap);
+export const uploadInsuranceDocument = (siteId, file, uploadedBy = 'Supervisor') => {
+  const form = new FormData();
+  form.append('siteId', siteId);
+  form.append('uploadedBy', uploadedBy);
+  form.append('document', file);
+  return api
+    .post('/compliance/documents', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+    })
+    .then(unwrap);
+};
+export const confirmInsuranceExtraction = (id, siteId, payload) =>
+  api
+    .post(`/compliance/documents/${id}/confirm`, { siteId, ...payload })
+    .then(unwrap);
+export const discardInsuranceDocument = (id, siteId, reviewedBy = 'Supervisor') =>
+  api
+    .post(`/compliance/documents/${id}/discard`, { siteId, reviewedBy })
+    .then(unwrap);
+export const deleteInsuranceDocument = (id, siteId) =>
+  api.delete(`/compliance/documents/${id}`, { params: { siteId } }).then(unwrap);
+export const insuranceDocumentUrl = (id, siteId) =>
+  `${api.defaults.baseURL}/compliance/documents/${id}/file?siteId=${encodeURIComponent(siteId)}`;
 export const getIncidents = (siteId, params = {}) =>
   api.get('/compliance/incidents', { params: { siteId, ...params } }).then(unwrap);
 export const createIncident = (payload) =>
@@ -202,6 +239,8 @@ export default {
   getInsuranceCase,
   getInsurancePolicy,
   saveInsurancePolicy,
+  createInsurancePolicy,
+  updateInsurancePolicy,
   getIncidents,
   createIncident,
   updateIncident,

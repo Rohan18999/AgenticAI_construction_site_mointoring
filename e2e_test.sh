@@ -155,6 +155,35 @@ INCIDENT_ID="$(json_get "$incident" "d['_id']")"
 policy="$(curl -fsS -X PUT "$BASE_URL/compliance/policy" -H 'Content-Type: application/json' \
   -d "{\"siteId\":\"$SITE_ID\",\"insurer\":\"E2E Insurance\",\"policyNumber\":\"E2E-POL-1\",\"coverageLimit\":5000000,\"currency\":\"INR\",\"validFrom\":\"2026-01-01\",\"validTo\":\"2027-01-01\"}")"
 [[ "$(json_get "$policy" "d['policyNumber']")" == "E2E-POL-1" ]] || fail "policy record was not saved"
+
+step "13a. Insurance PDF upload, extraction review and confirmation"
+SAMPLE_POLICY_PDF="${SAMPLE_POLICY_PDF:-samples/insurance_policies.pdf}"
+insurance_doc="$(curl -fsS -X POST "$BASE_URL/compliance/documents" \
+  -F "siteId=$SITE_ID" -F "uploadedBy=E2E Supervisor" \
+  -F "document=@$SAMPLE_POLICY_PDF;type=application/pdf")" || fail "insurance PDF upload failed"
+DOC_ID="$(json_get "$insurance_doc" "d['_id']")"
+[[ "$(json_get "$insurance_doc" "d['status']")" == "Requires Review" ]] \
+  || fail "uploaded PDF is not waiting for review: $insurance_doc"
+[[ "$(json_get "$insurance_doc" "d['policyCount']")" == "2" ]] \
+  || fail "expected 2 extracted policies, got $(json_get "$insurance_doc" "d['policyCount']")"
+[[ "$(json_get "$insurance_doc" "str('storedPath' in d).lower()")" == "false" ]] \
+  || fail "document response exposed its storage path"
+confirm_payload="$(python3 -c \
+  'import json,sys; d=json.loads(sys.argv[1]); print(json.dumps({"siteId":sys.argv[2],"reviewedBy":"E2E Supervisor","policies":d["policies"]}))' \
+  "$insurance_doc" "$SITE_ID")"
+confirmed="$(curl -fsS -X POST "$BASE_URL/compliance/documents/$DOC_ID/confirm" \
+  -H 'Content-Type: application/json' -d "$confirm_payload")" || fail "extraction confirmation failed"
+[[ "$(json_get "$confirmed" "len(d['policies'])")" == "2" ]] || fail "confirmed policies were not created"
+[[ "$(json_get "$confirmed" "d['document']['status']")" == "Confirmed" ]] \
+  || fail "document did not move to Confirmed"
+source_code="$(curl -sS -o "$TMP/source-policy.pdf" -w '%{http_code}' \
+  "$BASE_URL/compliance/documents/$DOC_ID/file?siteId=$SITE_ID")"
+[[ "$source_code" == "200" ]] || fail "source PDF download returned HTTP $source_code"
+[[ "$(head -c 5 "$TMP/source-policy.pdf")" == "%PDF-" ]] || fail "source download is not a PDF"
+policies="$(curl -fsS "$BASE_URL/compliance/policies?siteId=$SITE_ID")"
+[[ "$(json_get "$policies" "len(d)")" == "3" ]] || fail "expected 3 policy records after PDF confirmation"
+pass "PDF reviewed and confirmed: 2 extracted policies plus the manual policy"
+
 assess="$(curl -fsS -X POST "$BASE_URL/compliance/assess" -H 'Content-Type: application/json' \
   -d "{\"siteId\":\"$SITE_ID\",\"assessedBy\":\"E2E Supervisor\"}")"
 [[ "$(json_get "$assess" "len(d['checks'])")" == "19" ]] || fail "assessment did not evaluate all 19 requirements"
@@ -163,7 +192,11 @@ assess="$(curl -fsS -X POST "$BASE_URL/compliance/assess" -H 'Content-Type: appl
   || fail "insurance risk score is outside 0–100"
 [[ "$(json_get "$assess" "all('evidence' in c for c in d['checks'])")" == "True" ]] \
   || fail "compliance checks are missing their evidence arrays"
-pass "19 requirements evaluated; insurance risk $(json_get "$assess" "d['insurance']['riskScore']") ($(json_get "$assess" "d['insurance']['riskLevel']"))"
+[[ "$(json_get "$assess" "d['insurance']['coverage']['counts']['total']")" == "3" ]] \
+  || fail "assessment did not evaluate all three confirmed policies"
+[[ "$(json_get "$assess" "len(d['insurance']['coverage']['policies'])")" == "3" ]] \
+  || fail "assessment coverage snapshot is missing policies"
+pass "19 requirements evaluated; insurance risk $(json_get "$assess" "d['insurance']['riskScore']") ($(json_get "$assess" "d['insurance']['riskLevel']")) across 3 policies"
 
 step "14. Compliance overview, resolution and report download"
 comp_overview="$(curl -fsS "$BASE_URL/compliance/overview?siteId=$SITE_ID")"
@@ -199,13 +232,17 @@ else
   remaining_workers="$(curl -fsS "$BASE_URL/safety/workers?siteId=$SITE_ID")"
   remaining_incidents="$(curl -fsS "$BASE_URL/compliance/incidents?siteId=$SITE_ID")"
   remaining_checks="$(curl -fsS "$BASE_URL/compliance/checks?siteId=$SITE_ID")"
+  remaining_policies="$(curl -fsS "$BASE_URL/compliance/policies?siteId=$SITE_ID")"
+  remaining_documents="$(curl -fsS "$BASE_URL/compliance/documents?siteId=$SITE_ID")"
   [[ "$(json_get "$remaining" "d['total']")" == "0" ]] || fail "hazards survived site deletion"
   [[ "$(json_get "$remaining_safety" "d['total']")" == "0" ]] || fail "assessments survived site deletion"
   [[ "$(json_get "$remaining_alerts" "d['total']")" == "0" ]] || fail "alerts survived site deletion"
   [[ "$(json_get "$remaining_workers" "len(d)")" == "0" ]] || fail "workers survived site deletion"
   [[ "$(json_get "$remaining_incidents" "d['total']")" == "0" ]] || fail "incidents survived site deletion"
   [[ "$(json_get "$remaining_checks" "d['total']")" == "0" ]] || fail "compliance checks survived site deletion"
-  pass "site, images, hazards, safety records, incidents and compliance findings removed"
+  [[ "$(json_get "$remaining_policies" "len(d)")" == "0" ]] || fail "insurance policies survived site deletion"
+  [[ "$(json_get "$remaining_documents" "len(d)")" == "0" ]] || fail "insurance documents survived site deletion"
+  pass "site, images, hazards, safety records, incidents, insurance documents and compliance findings removed"
 fi
 
 printf '\n\033[32mE2E PASSED\033[0m — upload → AI → agents → Mongo → safety analytics → compliance & insurance.\n'

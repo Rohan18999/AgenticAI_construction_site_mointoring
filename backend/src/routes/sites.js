@@ -7,12 +7,14 @@ import SafetyAlert from '../models/SafetyAlert.js';
 import Worker from '../models/Worker.js';
 import Incident from '../models/Incident.js';
 import InsurancePolicy from '../models/InsurancePolicy.js';
+import InsuranceDocument from '../models/InsuranceDocument.js';
 import ComplianceAssessment from '../models/ComplianceAssessment.js';
 import ComplianceCheck from '../models/ComplianceCheck.js';
 import InsuranceCase from '../models/InsuranceCase.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../utils/logger.js';
 import { deleteImagesForSite } from '../services/monitoring.js';
+import { removeStoredFile } from '../services/storage.js';
 import { normaliseRequiredPpe } from '../config/safetyRules.js';
 
 export const sitesRouter = express.Router();
@@ -138,6 +140,13 @@ sitesRouter.delete('/:id', async (req, res) => {
   await Worker.deleteMany({ siteId: site._id });
   await Incident.deleteMany({ siteId: site._id });
   await InsurancePolicy.deleteMany({ siteId: site._id });
+  const insuranceDocuments = await InsuranceDocument.find({ siteId: site._id })
+    .select('storedPath')
+    .lean();
+  await Promise.all(
+    insuranceDocuments.map((document) => removeStoredFile(document.storedPath)),
+  );
+  await InsuranceDocument.deleteMany({ siteId: site._id });
   await ComplianceCheck.deleteMany({ siteId: site._id });
   await ComplianceAssessment.deleteMany({ siteId: site._id });
   await InsuranceCase.deleteMany({ siteId: site._id });

@@ -3,6 +3,8 @@ import config from './config/index.js';
 import { createApp } from './app.js';
 import logger from './utils/logger.js';
 import { ensureDirs } from './services/storage.js';
+import InsurancePolicy from './models/InsurancePolicy.js';
+import InsuranceDocument from './models/InsuranceDocument.js';
 
 async function main() {
   await ensureDirs();
@@ -11,6 +13,10 @@ async function main() {
     database: mongoose.connection.name,
     host: mongoose.connection.host,
   });
+
+  // The single-policy design enforced a unique siteId index. Sync indexes on
+  // startup so an existing development database can store multiple policies.
+  await Promise.all([InsurancePolicy.syncIndexes(), InsuranceDocument.syncIndexes()]);
 
   const app = createApp();
   const server = app.listen(config.port, () => {

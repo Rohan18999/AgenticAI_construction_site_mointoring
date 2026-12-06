@@ -51,19 +51,28 @@ function uniqueEvidence(items) {
   });
 }
 
-function coverageAssessment(policy, now) {
-  if (!policy) {
-    return {
-      status: 'Not on file',
-      score: 35,
-      detail:
-        'No policy record has been entered. Exposure is assessed without coverage context; no cover is assumed.',
-    };
-  }
-  const evidence = {
+function policyDateKey(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+function policyDisplayStatus(policy, now) {
+  // Policy dates are date-only values; compare UTC calendar days so a policy
+  // remains active through its stated expiry date.
+  const today = policyDateKey(now);
+  const validTo = policyDateKey(policy.validTo);
+  const validFrom = policyDateKey(policy.validFrom);
+  if (validTo && validTo < today) return 'Expired';
+  if (validFrom && validFrom > today) return 'Upcoming';
+  return 'Active';
+}
+
+function policyEvidence(policy) {
+  return {
     type: 'policy',
     refId: String(policy._id),
-    label: policy.insurer || 'Insurance policy',
+    label: policy.insurer || policy.policyName || 'Insurance policy',
     detail: [
       policy.policyNumber ? `Policy ${policy.policyNumber}` : 'Policy number not recorded',
       policy.validTo
@@ -73,36 +82,109 @@ function coverageAssessment(policy, now) {
     occurredAt: policy.updatedAt || policy.createdAt || null,
     path: '/compliance',
   };
+}
 
-  if (policy.validTo && new Date(policy.validTo).getTime() < now.getTime()) {
+/**
+ * Evaluate every confirmed policy on file, not just one record.
+ *
+ * Legacy `coverage.status` labels are preserved for existing clients. The new
+ * `coverage.policies` array and counts expose the full multi-policy picture.
+ */
+function coverageAssessment(policies, now) {
+  const confirmed = policies.filter(
+    (policy) => policy && policy.verificationStatus !== 'Requires Review',
+  );
+  const unreviewed = policies.filter(
+    (policy) => policy && policy.verificationStatus === 'Requires Review',
+  );
+
+  if (!confirmed.length) {
     return {
-      status: 'Expired',
-      score: 60,
-      detail: 'The recorded policy has expired.',
-      evidence,
+      status: 'Not on file',
+      score: 35,
+      detail:
+        'No confirmed policy record has been entered. Exposure is assessed without coverage context; no cover is assumed.',
+      evidence: null,
+      evidenceList: [],
+      policies: [],
+      counts: {
+        total: 0,
+        active: 0,
+        upcoming: 0,
+        expired: 0,
+        incomplete: 0,
+        unreviewed: unreviewed.length,
+      },
     };
   }
-  if (policy.validFrom && new Date(policy.validFrom).getTime() > now.getTime()) {
-    return {
-      status: 'Not yet active',
-      score: 25,
-      detail: 'The recorded policy start date is in the future.',
-      evidence,
-    };
+
+  const records = confirmed.map((policy) => {
+    const status = policyDisplayStatus(policy, now);
+    const incomplete = !policy.validTo || !policy.insurer || !policy.policyNumber;
+    return { policy, status, incomplete };
+  });
+  const active = records.filter((record) => record.status === 'Active');
+  const upcoming = records.filter((record) => record.status === 'Upcoming');
+  const expired = records.filter((record) => record.status === 'Expired');
+  const incomplete = records.filter((record) => record.incomplete);
+
+  const activeWithExpiry = active.find((record) => record.policy.validTo);
+  const activeWithoutExpiry = active.find((record) => !record.policy.validTo);
+
+  let status;
+  let score;
+  let detail;
+  if (activeWithExpiry) {
+    status = 'Current';
+    score = 0;
+    detail = `${active.length} current policy record(s) on file.`;
+  } else if (activeWithoutExpiry) {
+    status = 'Recorded — validity not stated';
+    score = 15;
+    detail = 'A policy record exists but no expiry date is recorded.';
+  } else if (upcoming.length) {
+    status = 'Not yet active';
+    score = 25;
+    detail = `${upcoming.length} recorded policy record(s) start in the future.`;
+  } else {
+    status = 'Expired';
+    score = 60;
+    detail = `${expired.length} recorded policy record(s) have expired.`;
   }
-  if (!policy.validTo) {
-    return {
-      status: 'Recorded — validity not stated',
-      score: 15,
-      detail: 'A policy record exists but no expiry date is recorded.',
-      evidence,
-    };
-  }
+
+  const primary =
+    (activeWithExpiry || activeWithoutExpiry || upcoming[0] || expired[0])?.policy || null;
+
+  const displayPolicies = records.map((record) => ({
+    policyId: String(record.policy._id),
+    insurer: record.policy.insurer || '',
+    policyName: record.policy.policyName || '',
+    policyNumber: record.policy.policyNumber || '',
+    policyType: record.policy.policyType || '',
+    coverageLimit: record.policy.coverageLimit ?? null,
+    currency: record.policy.currency || '',
+    validFrom: record.policy.validFrom || null,
+    validTo: record.policy.validTo || null,
+    status: record.status,
+    incomplete: record.incomplete,
+    hasSourceDocument: Boolean(record.policy.sourceDocumentId),
+  }));
+
   return {
-    status: 'Current',
-    score: 0,
-    detail: 'A current policy record is on file.',
-    evidence,
+    status,
+    score,
+    detail,
+    evidence: primary ? policyEvidence(primary) : null,
+    evidenceList: confirmed.slice(0, 10).map(policyEvidence),
+    policies: displayPolicies,
+    counts: {
+      total: records.length,
+      active: active.length,
+      upcoming: upcoming.length,
+      expired: expired.length,
+      incomplete: incomplete.length,
+      unreviewed: unreviewed.length,
+    },
   };
 }
 
@@ -119,7 +201,13 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
   const assessments = evidence.assessments || [];
   const alerts = evidence.alerts || [];
   const incidents = evidence.incidents || [];
-  const policy = evidence.policy || null;
+  const policies =
+    Array.isArray(evidence.policies) && evidence.policies.length
+      ? evidence.policies
+      : evidence.policy
+        ? [evidence.policy]
+        : [];
+  const policy = evidence.policy || policies[0] || null;
 
   const openHazards = hazards.filter((hazard) =>
     ['Open', 'Acknowledged', 'In Progress'].includes(hazard.status),
@@ -195,7 +283,7 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
     : 0;
 
   /* ---------------------------------------------------------- policy status */
-  const coverage = coverageAssessment(policy, now);
+  const coverage = coverageAssessment(policies, now);
 
   const factors = [
     {
@@ -271,7 +359,23 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
   if (!hazards.length) dataGaps.push('No hazard records are available.');
   if (!assessments.length) dataGaps.push('No PPE/worker observations are available.');
   if (!incidents.length) dataGaps.push('No incident records are available.');
-  if (!policy) dataGaps.push('No insurance policy record is on file.');
+  if (!coverage.counts.total) dataGaps.push('No confirmed insurance policy record is on file.');
+  if (coverage.counts.unreviewed) {
+    dataGaps.push(
+      `${coverage.counts.unreviewed} uploaded policy extraction(s) are awaiting review and were not counted as cover.`,
+    );
+  }
+  if (coverage.counts.incomplete) {
+    dataGaps.push(
+      `${coverage.counts.incomplete} confirmed policy record(s) are missing a policy number, insurer or expiry date.`,
+    );
+  }
+  if (coverage.counts.expired) {
+    dataGaps.push(`${coverage.counts.expired} recorded policy record(s) have expired.`);
+  }
+  if (coverage.counts.upcoming) {
+    dataGaps.push(`${coverage.counts.upcoming} recorded policy record(s) have not started yet.`);
+  }
   if (!complianceWeights.applicable) dataGaps.push('No compliance assessment has been run.');
 
   const recommendations = [];
@@ -301,9 +405,26 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
       'Record the current policy details and expiry date; the platform will not estimate cover.',
     );
   } else if (coverage.status === 'Expired') {
-    recommendations.push('Obtain the renewed policy and update the policy record.');
+    recommendations.push(
+      'Obtain the renewed policy and update the expired policy record before the next review.',
+    );
   } else if (coverage.status === 'Not yet active') {
     recommendations.push('Confirm the policy start date and upload the active policy.');
+  }
+  if (coverage.counts.expired && coverage.counts.active) {
+    recommendations.push(
+      `Replace or archive the ${coverage.counts.expired} expired policy record(s); current cover is still on file.`,
+    );
+  }
+  if (coverage.counts.incomplete) {
+    recommendations.push(
+      `Complete the missing policy number, insurer or expiry details for ${coverage.counts.incomplete} confirmed policy record(s).`,
+    );
+  }
+  if (coverage.counts.unreviewed) {
+    recommendations.push(
+      `Review and confirm or discard ${coverage.counts.unreviewed} uploaded policy extraction(s); they are not counted as verified cover.`,
+    );
   }
   if (recommendations.length === 0) {
     recommendations.push(
@@ -326,7 +447,11 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
         path: '/compliance',
       })),
     ...openAlerts.slice(0, 5).map(alertEvidence),
-    ...(coverage.evidence ? [coverage.evidence] : []),
+    ...(coverage.evidenceList?.length
+      ? coverage.evidenceList
+      : coverage.evidence
+        ? [coverage.evidence]
+        : []),
   ]).slice(0, 15);
 
   const exposureSummary = [
@@ -369,11 +494,14 @@ export function runInsuranceAgent(evidence = {}, compliance = {}, options = {}) 
     },
     coverage: {
       status: coverage.status,
+      policyId: policy?._id ? String(policy._id) : '',
       insurer: policy?.insurer || '',
       policyNumber: policy?.policyNumber || '',
       coverageLimit: policy?.coverageLimit ?? null,
       currency: policy?.currency || '',
       validTo: policy?.validTo ?? null,
+      policies: coverage.policies,
+      counts: coverage.counts,
     },
     recommendations,
     documentation,

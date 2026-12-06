@@ -31,10 +31,13 @@ export const config = {
   aiServiceUrl: (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
   aiTimeoutMs: int(process.env.AI_TIMEOUT_MS, 60_000),
   aiVideoTimeoutMs: int(process.env.AI_VIDEO_TIMEOUT_MS, 240_000),
+  aiInsuranceTimeoutMs: int(process.env.AI_INSURANCE_TIMEOUT_MS, 120_000),
   upload: {
     dir: path.resolve(backendRoot, process.env.UPLOAD_DIR || '../uploads'),
     maxBytes: int(process.env.MAX_UPLOAD_MB, 10) * 1024 * 1024,
     maxVideoBytes: int(process.env.MAX_VIDEO_MB, 120) * 1024 * 1024,
+    maxInsuranceBytes: int(process.env.MAX_INSURANCE_MB, 15) * 1024 * 1024,
+    maxInsurancePages: int(process.env.MAX_INSURANCE_PAGES, 25),
     allowedTypes: list(process.env.ALLOWED_IMAGE_TYPES, [
       'image/jpeg',
       'image/png',

@@ -790,6 +790,161 @@ describe('compliance & insurance API', () => {
     expect(await InsurancePolicy.countDocuments({ siteId: site._id })).toBe(1);
   });
 
+  test('supports adding and updating multiple policies for a site', async () => {
+    const site = await makeSite();
+    const first = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Current Insurer',
+        policyNumber: 'POL-CURRENT',
+        validTo: '2027-01-01',
+      });
+    const second = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Renewal Insurer',
+        policyNumber: 'POL-RENEWAL',
+        validTo: '2030-01-01',
+      });
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(await InsurancePolicy.countDocuments({ siteId: site._id })).toBe(2);
+
+    const updated = await request(app)
+      .patch(`/api/compliance/policies/${second.body._id}`)
+      .send({ siteId: site._id, insurer: 'Updated Renewal Insurer' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.insurer).toBe('Updated Renewal Insurer');
+    expect(updated.body.policyNumber).toBe('POL-RENEWAL');
+
+    const listed = await request(app).get(
+      `/api/compliance/policies?siteId=${site._id}`,
+    );
+    expect(listed.status).toBe(200);
+    expect(listed.body).toHaveLength(2);
+
+    const overview = await request(app).get(
+      `/api/compliance/overview?siteId=${site._id}`,
+    );
+    expect(overview.status).toBe(200);
+    expect(overview.body.policies).toHaveLength(2);
+    expect(overview.body.primaryPolicyId).toBe(second.body._id);
+  });
+
+  test('policy routes validate dates, prevent duplicates and support deletion', async () => {
+    const site = await makeSite();
+
+    const badDates = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Date Check Insurance',
+        policyNumber: 'DATE-1',
+        validFrom: '2027-01-01',
+        validTo: '2026-01-01',
+      });
+    expect(badDates.status).toBe(400);
+
+    const created = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Duplicate Check Insurance',
+        policyNumber: 'DUP-1',
+        validFrom: '2026-01-01',
+        validTo: '2027-01-01',
+      });
+    expect(created.status).toBe(201);
+
+    const duplicate = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Another Insurer',
+        policyNumber: 'dup-1',
+        validTo: '2028-01-01',
+      });
+    expect(duplicate.status).toBe(409);
+
+    const badPatch = await request(app)
+      .patch(`/api/compliance/policies/${created.body._id}`)
+      .send({ siteId: site._id, validTo: '2025-01-01' });
+    expect(badPatch.status).toBe(400);
+
+    const removed = await request(app)
+      .delete(`/api/compliance/policies/${created.body._id}`)
+      .query({ siteId: site._id });
+    expect(removed.status).toBe(200);
+    expect(await InsurancePolicy.countDocuments({ siteId: site._id })).toBe(0);
+  });
+
+  test('insurance document endpoints scope access to the site and validate PDFs', async () => {
+    const site = await makeSite();
+
+    const listed = await request(app).get(`/api/compliance/documents?siteId=${site._id}`);
+    expect(listed.status).toBe(200);
+    expect(listed.body).toEqual([]);
+
+    const fake = await request(app)
+      .post('/api/compliance/documents')
+      .field('siteId', site._id)
+      .attach('document', Buffer.from('not a pdf'), {
+        filename: 'fake.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(fake.status).toBe(400);
+
+    const unknown = await request(app)
+      .get(`/api/compliance/documents/${new mongoose.Types.ObjectId()}?siteId=${site._id}`);
+    expect(unknown.status).toBe(404);
+
+    const noSite = await request(app).get('/api/compliance/documents');
+    expect(noSite.status).toBe(400);
+  });
+
+  test('assessment snapshot records the selected policy and every confirmed policy', async () => {
+    const site = await makeSite();
+    const active = await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Active Insurer',
+        policyNumber: 'ACTIVE-1',
+        validFrom: '2020-01-01',
+        validTo: '2099-01-01',
+      });
+    await request(app)
+      .post('/api/compliance/policies')
+      .send({
+        siteId: site._id,
+        insurer: 'Expired Insurer',
+        policyNumber: 'EXPIRED-1',
+        validFrom: '2018-01-01',
+        validTo: '2019-01-01',
+      });
+
+    const assessed = await request(app)
+      .post('/api/compliance/assess')
+      .send({ siteId: site._id });
+    expect(assessed.status).toBe(201);
+
+    const overview = await request(app).get(
+      `/api/compliance/overview?siteId=${site._id}`,
+    );
+    expect(overview.status).toBe(200);
+    expect(String(overview.body.insurance.policyId)).toBe(String(active.body._id));
+    expect(overview.body.insurance.coverage.policies).toHaveLength(2);
+    expect(overview.body.insurance.coverage.counts).toMatchObject({
+      total: 2,
+      active: 1,
+      expired: 1,
+    });
+    expect(overview.body.primaryPolicyId).toBe(active.body._id);
+  });
+
   test('assessment endpoints validate site and assessment identifiers', async () => {
     const site = await makeSite();
 

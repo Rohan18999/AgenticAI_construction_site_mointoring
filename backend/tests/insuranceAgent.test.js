@@ -192,6 +192,127 @@ describe('insurance agent', () => {
     expect(result.documentation.some((item) => item.type === 'incident')).toBe(true);
   });
 
+  test('evaluates every confirmed policy and flags expired records', () => {
+    const result = runInsuranceAgent(
+      {
+        site,
+        hazards: [],
+        assessments: [],
+        alerts: [],
+        incidents: [],
+        policies: [
+          {
+            _id: 'policy-active',
+            insurer: 'Current Insurer',
+            policyNumber: 'POL-ACTIVE',
+            policyType: 'Contractor All Risk',
+            validFrom: '2026-01-01T00:00:00.000Z',
+            validTo: '2027-01-01T00:00:00.000Z',
+            verificationStatus: 'Confirmed',
+          },
+          {
+            _id: 'policy-expired',
+            insurer: 'Old Insurer',
+            policyNumber: 'POL-OLD',
+            validFrom: '2024-01-01T00:00:00.000Z',
+            validTo: '2025-01-01T00:00:00.000Z',
+            verificationStatus: 'Confirmed',
+          },
+          {
+            _id: 'policy-upcoming',
+            insurer: 'Renewal Insurer',
+            policyNumber: 'POL-NEW',
+            validFrom: '2027-02-01T00:00:00.000Z',
+            validTo: '2028-02-01T00:00:00.000Z',
+            verificationStatus: 'Confirmed',
+          },
+        ],
+        policy: null,
+      },
+      complianceSummary({ nonCompliant: 0, pending: 0, compliant: 0, applicable: 0 }),
+      { now: NOW },
+    );
+
+    expect(result.coverage.status).toBe('Current');
+    expect(result.coverage.counts).toMatchObject({
+      total: 3,
+      active: 1,
+      upcoming: 1,
+      expired: 1,
+      incomplete: 0,
+      unreviewed: 0,
+    });
+    expect(result.coverage.policies).toHaveLength(3);
+    expect(result.coverage.policies.map((policy) => policy.status)).toEqual([
+      'Active',
+      'Expired',
+      'Upcoming',
+    ]);
+    expect(result.recommendations.join(' ')).toMatch(/expired policy record/i);
+    expect(result.dataGaps.join(' ')).toMatch(/expired/i);
+  });
+
+  test('treats the stated expiry day as still active', () => {
+    const result = runInsuranceAgent(
+      {
+        site,
+        hazards: [],
+        assessments: [],
+        alerts: [],
+        incidents: [],
+        policies: [
+          {
+            _id: 'policy-last-day',
+            insurer: 'Expiry Day Insurance',
+            policyNumber: 'POL-TODAY',
+            validFrom: '2026-01-01T00:00:00.000Z',
+            validTo: '2026-12-02T00:00:00.000Z',
+            verificationStatus: 'Confirmed',
+          },
+        ],
+        policy: null,
+      },
+      complianceSummary({ nonCompliant: 0, pending: 0, compliant: 0, applicable: 0 }),
+      { now: NOW },
+    );
+
+    expect(result.coverage.status).toBe('Current');
+    expect(result.coverage.counts.active).toBe(1);
+    expect(result.coverage.counts.expired).toBe(0);
+    expect(result.coverage.policies[0].status).toBe('Active');
+  });
+
+  test('unreviewed extraction is never counted as verified cover', () => {
+    const result = runInsuranceAgent(
+      {
+        site,
+        hazards: [],
+        assessments: [],
+        alerts: [],
+        incidents: [],
+        policies: [
+          {
+            _id: 'policy-pending',
+            insurer: 'Awaiting Review Insurance',
+            policyNumber: 'POL-PENDING',
+            validTo: '2030-01-01T00:00:00.000Z',
+            verificationStatus: 'Requires Review',
+          },
+        ],
+        policy: null,
+      },
+      complianceSummary({ nonCompliant: 0, pending: 0, compliant: 0, applicable: 0 }),
+      { now: NOW },
+    );
+
+    expect(result.coverage.status).toBe('Not on file');
+    expect(result.coverage.counts.total).toBe(0);
+    expect(result.coverage.counts.unreviewed).toBe(1);
+    expect(result.coverage.policies).toHaveLength(0);
+    expect(result.dataGaps.join(' ')).toMatch(/awaiting review/i);
+    expect(result.recommendations.join(' ')).toMatch(/not counted as verified cover/i);
+  });
+
   test('scores stay inside 0–100 for extreme input', () => {
     const manyHazards = Array.from({ length: 30 }, (_, index) =>
       hazard({ _id: `hazard-${index}`, riskLevel: 'Critical' }),

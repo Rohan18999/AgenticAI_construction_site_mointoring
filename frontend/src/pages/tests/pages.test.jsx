@@ -39,6 +39,19 @@ vi.mock('../../services/api.js', () => ({
   getInsuranceCase: vi.fn(),
   getInsurancePolicy: vi.fn(),
   saveInsurancePolicy: vi.fn(),
+  createInsurancePolicy: vi.fn(),
+  updateInsurancePolicy: vi.fn(),
+  deleteInsurancePolicy: vi.fn(),
+  getInsurancePolicies: vi.fn(),
+  getInsuranceDocuments: vi.fn(),
+  getInsuranceDocument: vi.fn(),
+  uploadInsuranceDocument: vi.fn(),
+  confirmInsuranceExtraction: vi.fn(),
+  discardInsuranceDocument: vi.fn(),
+  deleteInsuranceDocument: vi.fn(),
+  insuranceDocumentUrl: vi.fn(
+    (id, siteId) => `/api/compliance/documents/${id}/file?siteId=${siteId}`,
+  ),
   getIncidents: vi.fn(),
   createIncident: vi.fn(),
   updateIncident: vi.fn(),
@@ -104,6 +117,7 @@ beforeEach(() => {
     aiService: { environmentModel: { loaded: true, classCount: 8 } },
   });
   api.getSites.mockResolvedValue([]);
+  api.getInsuranceDocuments.mockResolvedValue([]);
   api.getHazardTrends.mockResolvedValue([]);
   api.getRiskDistribution.mockResolvedValue([]);
   api.getCategoryDistribution.mockResolvedValue([]);
@@ -695,7 +709,7 @@ describe('compliance & insurance page', () => {
     });
     api.resolveComplianceCheck.mockResolvedValue({});
     api.createIncident.mockResolvedValue({});
-    api.saveInsurancePolicy.mockResolvedValue({});
+    api.createInsurancePolicy.mockResolvedValue({});
     api.getComplianceAssessment.mockResolvedValue({
       assessment: {
         _id: 'assessment-1',
@@ -734,6 +748,7 @@ describe('compliance & insurance page', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'View details' }));
+
     expect(await screen.findByTestId('assessment-detail')).toHaveTextContent(
       'Assessment details',
     );
@@ -775,7 +790,7 @@ describe('compliance & insurance page', () => {
     await user.type(screen.getByLabelText('Coverage limit'), '5000000');
     await user.click(screen.getByRole('button', { name: 'Save policy' }));
     await waitFor(() =>
-      expect(api.saveInsurancePolicy).toHaveBeenCalledWith(
+      expect(api.createInsurancePolicy).toHaveBeenCalledWith(
         expect.objectContaining({
           siteId: 'site-1',
           insurer: 'SafeBuild Insurance',
@@ -804,6 +819,7 @@ describe('compliance & insurance page', () => {
       lastAssessedAt: null,
     };
     let savedPolicy = {
+      _id: 'policy-1',
       insurer: 'Existing Insurer',
       policyNumber: 'OLD-1',
       coverageLimit: 250000,
@@ -818,7 +834,8 @@ describe('compliance & insurance page', () => {
       policy: savedPolicy,
     }));
     api.getComplianceHistory.mockResolvedValue([]);
-    api.saveInsurancePolicy.mockResolvedValue({});
+    api.createInsurancePolicy.mockResolvedValue({});
+    api.updateInsurancePolicy.mockResolvedValue({});
     api.runComplianceAssessment.mockResolvedValue({
       checks: [],
       assessment: { openViolations: 0 },
@@ -840,6 +857,22 @@ describe('compliance & insurance page', () => {
     expect(summary).toHaveTextContent('Active');
     // The entry form stays closed until the user chooses to edit.
     expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add policy' }));
+    expect(screen.getByLabelText('Insurer')).toHaveValue('');
+    await user.type(screen.getByLabelText('Insurer'), 'Renewal Insurer');
+    await user.type(screen.getByLabelText('Policy number'), 'NEW-2');
+    await user.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() =>
+      expect(api.createInsurancePolicy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          siteId: 'site-1',
+          insurer: 'Renewal Insurer',
+          policyNumber: 'NEW-2',
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Edit policy' }));
     expect(screen.getByLabelText('Insurer')).toHaveValue('Existing Insurer');
@@ -866,7 +899,8 @@ describe('compliance & insurance page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save policy' }));
     await waitFor(() =>
-      expect(api.saveInsurancePolicy).toHaveBeenCalledWith(
+      expect(api.updateInsurancePolicy).toHaveBeenCalledWith(
+        'policy-1',
         expect.objectContaining({
           siteId: 'site-1',
           insurer: 'SafeBuild Insurance',
@@ -884,7 +918,7 @@ describe('compliance & insurance page', () => {
     // Re-running the assessment reloads the overview without reopening the form.
     await user.click(screen.getByRole('button', { name: 'Run assessment' }));
     await waitFor(() => expect(api.runComplianceAssessment).toHaveBeenCalled());
-    await waitFor(() => expect(api.getComplianceOverview).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(api.getComplianceOverview).toHaveBeenCalledTimes(4));
     expect(screen.queryByLabelText('Insurer')).not.toBeInTheDocument();
     expect(screen.getByTestId('policy-summary')).toHaveTextContent('SafeBuild Insurance');
   });
@@ -980,5 +1014,121 @@ describe('compliance & insurance page', () => {
     await user.click(screen.getByRole('button', { name: 'Add policy' }));
     expect(screen.getByLabelText('Insurer')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download report' })).toBeDisabled();
+  });
+
+  test('lists multiple policies and gates extracted policies behind review', async () => {
+    api.getSites.mockResolvedValue([{ _id: 'site-1', name: 'Skyline' }]);
+    const activePolicy = {
+      _id: 'policy-active',
+      insurer: 'Active Insurer',
+      policyName: "Contractor's All Risk",
+      policyNumber: 'ACT-1',
+      policyType: "Contractor's All Risk",
+      coverageLimit: 5000000,
+      currency: 'INR',
+      validFrom: '2026-01-01T00:00:00.000Z',
+      validTo: '2027-01-01T00:00:00.000Z',
+      status: 'Active',
+      verificationStatus: 'Confirmed',
+    };
+    const expiredPolicy = {
+      _id: 'policy-expired',
+      insurer: 'Expired Insurer',
+      policyNumber: 'EXP-1',
+      policyType: 'Public Liability',
+      validFrom: '2020-01-01T00:00:00.000Z',
+      validTo: '2021-01-01T00:00:00.000Z',
+      status: 'Expired',
+      verificationStatus: 'Confirmed',
+    };
+    api.getComplianceOverview.mockResolvedValue({
+      site: { _id: 'site-1', name: 'Skyline' },
+      assessment: null,
+      checks: [],
+      categories: [],
+      insurance: null,
+      policy: activePolicy,
+      policies: [activePolicy, expiredPolicy],
+      primaryPolicyId: 'policy-active',
+      incidents: [],
+      kpis: {
+        complianceScore: null,
+        openViolations: 0,
+        insuranceRiskScore: null,
+        insuranceRiskLevel: null,
+        auditReadiness: 0,
+        hasAssessment: false,
+      },
+      lastAssessedAt: null,
+    });
+    api.getComplianceHistory.mockResolvedValue([]);
+
+    const extracted = {
+      insurer: 'Extracted Insurer',
+      policyName: 'Workmen Compensation',
+      policyNumber: 'WC-9',
+      policyType: 'Workmen Compensation',
+      coverageLimit: 1000000,
+      currency: 'INR',
+      validFrom: '2026-04-01',
+      validTo: '2027-03-31',
+      insuredParty: 'Skyline Builders',
+      projectDetails: 'Skyline Towers',
+      coverageConditions: 'Workplace injury cover.',
+      exclusions: 'War.',
+      otherInfo: '',
+      sourcePages: [1],
+      sourceText: 'WORKMEN COMPENSATION INSURANCE POLICY',
+      missingFields: [],
+      extractionNotes: [],
+    };
+    const document = {
+      _id: 'doc-1',
+      originalName: 'policies.pdf',
+      status: 'Requires Review',
+      pageCount: 1,
+      policyCount: 1,
+      sourceAvailable: true,
+    };
+    api.getInsuranceDocuments.mockResolvedValue([document]);
+    api.getInsuranceDocument.mockResolvedValue({ ...document, policies: [extracted] });
+    api.confirmInsuranceExtraction.mockResolvedValue({ policies: [{ _id: 'policy-new' }] });
+
+    render(
+      <MemoryRouter>
+        <Compliance />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('policy-summary')).toHaveTextContent('Active Insurer');
+    expect(screen.getByTestId('policy-summary-policy-expired')).toHaveTextContent(
+      'Expired Insurer',
+    );
+    expect(screen.getByTestId('policy-summary-policy-expired')).toHaveTextContent('Expired');
+    expect(screen.getByTestId('insurance-documents')).toHaveTextContent('policies.pdf');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Review' }));
+
+    expect(await screen.findByTestId('policy-review')).toHaveTextContent(
+      'Review extracted policies',
+    );
+    expect(screen.getByDisplayValue('Extracted Insurer')).toBeInTheDocument();
+    expect(screen.getByText('Source page(s): 1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Confirm policies' }));
+    await waitFor(() =>
+      expect(api.confirmInsuranceExtraction).toHaveBeenCalledWith('doc-1', 'site-1', {
+        reviewedBy: 'Supervisor',
+        policies: [
+          expect.objectContaining({
+            insurer: 'Extracted Insurer',
+            policyNumber: 'WC-9',
+            coverageLimit: 1000000,
+            sourcePages: [1],
+          }),
+        ],
+      }),
+    );
   });
 });

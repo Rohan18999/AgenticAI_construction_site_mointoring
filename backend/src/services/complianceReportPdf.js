@@ -235,6 +235,7 @@ function renderReport(doc, data) {
     insurance,
     incidents,
     policy,
+    policies = [],
   } = data;
 
   doc
@@ -348,10 +349,10 @@ function renderReport(doc, data) {
         insurance ? { text: insurance.claimRisk, color: statusColor(insurance.claimRisk) } : '-',
         insurance ? insurance.severity : '-',
         insurance ? insurance.coverage.status : 'Not assessed',
-        policy
-          ? `${policy.insurer || 'Insurer not recorded'}${
-              policy.policyNumber ? ` (${policy.policyNumber})` : ''
-            }`
+        policies.length
+          ? `${policies.length} policy record(s); selected: ${
+              policy?.insurer || 'insurer not recorded'
+            }${policy?.policyNumber ? ` (${policy.policyNumber})` : ''}`
           : 'No policy record',
       ],
     ],
@@ -473,6 +474,34 @@ function renderReport(doc, data) {
       ]),
       fontSize: 7.8,
     });
+
+    if (policies.length) {
+      subHeading(doc, 'Confirmed policies');
+      table(doc, {
+        columns: [
+          { label: 'Insurer', width: 115 },
+          { label: 'Number', width: 80 },
+          { label: 'Type', width: 90 },
+          { label: 'Coverage', width: 90 },
+          { label: 'Valid to', width: 65 },
+          { label: 'Status', width: CONTENT_WIDTH - 440 },
+        ],
+        rows: policies.map((item) => [
+          { text: item.insurer || 'Not recorded', bold: true },
+          item.policyNumber || 'Not recorded',
+          item.policyType || item.policyName || 'Not recorded',
+          item.coverageLimit == null
+            ? 'Not recorded'
+            : `${item.currency ? `${item.currency} ` : ''}${Number(
+                item.coverageLimit,
+              ).toLocaleString('en-US')}`,
+          item.validTo ? formatDate(item.validTo).slice(0, 12) : 'Not recorded',
+          item.status || 'Missing',
+        ]),
+        fontSize: 7.6,
+      });
+    }
+
     subHeading(doc, 'Recommendations');
     insurance.recommendations.forEach((item) => bullet(doc, item));
     textBlock(doc, insurance.methodology, { italic: true, size: 7.8, color: MUTED });

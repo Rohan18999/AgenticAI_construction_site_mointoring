@@ -73,6 +73,11 @@ class Settings:
         # --------------------------------------------------------- uploads
         self.max_upload_bytes: int = _int("MAX_UPLOAD_MB", 10) * 1024 * 1024
         self.max_video_bytes: int = _int("MAX_VIDEO_MB", 120) * 1024 * 1024
+        self.max_insurance_bytes: int = _int("MAX_INSURANCE_MB", 15) * 1024 * 1024
+        self.insurance_max_pages: int = _int("INSURANCE_MAX_PAGES", 25)
+        self.insurance_ocr_dpi: int = _int("INSURANCE_OCR_DPI", 200)
+        self.insurance_ocr_lang: str = os.getenv("INSURANCE_OCR_LANG", "eng")
+        self.insurance_ocr_min_chars: int = _int("INSURANCE_OCR_MIN_CHARS", 80)
         self.allowed_types: set[str] = {
             item.strip()
             for item in os.getenv(
@@ -127,6 +132,10 @@ class Settings:
             "iouThreshold": self.iou_threshold,
             "maxUploadMb": round(self.max_upload_bytes / (1024 * 1024), 2),
             "maxVideoMb": round(self.max_video_bytes / (1024 * 1024), 2),
+            "maxInsuranceMb": round(self.max_insurance_bytes / (1024 * 1024), 2),
+            "insuranceMaxPages": self.insurance_max_pages,
+            "insuranceOcrDpi": self.insurance_ocr_dpi,
+            "insuranceOcrLanguage": self.insurance_ocr_lang,
             "allowedTypes": sorted(self.allowed_types),
             "allowedVideoTypes": sorted(self.allowed_video_types),
             "classFilter": self.class_filter,

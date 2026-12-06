@@ -38,6 +38,9 @@ async function postMedia(endpoint, field, buffer, mimetype, options) {
 
     const detail =
       response.data?.detail || response.data?.message || `HTTP ${response.status}`;
+    if (response.status === 400 || response.status === 422) {
+      throw ApiError.badRequest(detail);
+    }
     if (response.status === 413) throw ApiError.badRequest(`AI service rejected ${label}: ${detail}`);
     if (response.status === 415) throw ApiError.badRequest(`AI service rejected ${label} type: ${detail}`);
     if (response.status === 503) {
@@ -78,6 +81,18 @@ export function analyzeVideo(buffer, mimetype, { annotate = true } = {}) {
   });
 }
 
+/**
+ * Send an insurance PDF to the AI service for deterministic text/OCR
+ * extraction. The document is not persisted by the AI service.
+ */
+export function extractInsurancePdf(buffer, filename = 'policy.pdf') {
+  return postMedia('/insurance/extract', 'document', buffer, 'application/pdf', {
+    timeoutMs: config.aiInsuranceTimeoutMs,
+    maxBytes: config.upload.maxInsuranceBytes,
+    label: 'insurance PDF',
+  });
+}
+
 export async function getHealth() {
   try {
     const response = await axios.get(`${config.aiServiceUrl}/health`, {
@@ -90,4 +105,4 @@ export async function getHealth() {
   }
 }
 
-export default { analyzeImage, analyzeVideo, getHealth };
+export default { analyzeImage, analyzeVideo, extractInsurancePdf, getHealth };

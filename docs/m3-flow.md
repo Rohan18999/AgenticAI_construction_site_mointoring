@@ -45,7 +45,7 @@ Re-running creates a new history record. Nothing in M1 or M2 is modified.
 | Safety assessments (M2) | last 180 days, max 1,000 | positive PPE evidence and missing-PPE observations |
 | Safety alerts (M2) | unresolved alerts + alerts seen in the last 180 days | `Resolved` alerts are not violations |
 | Incidents (M3) | last 180 days | entered by a person, never inferred |
-| Insurance policy (M3) | one record per site | optional; values are user-supplied |
+| Insurance policies (M3) | site's confirmed policies; up to 100 loaded per assessment | optional; values are user-supplied or reviewer-confirmed |
 | Monitoring media | most recent `Analyzed` image/video | freshness is 30 days |
 
 Every evidence item keeps its source ID and a dashboard path, so a reviewer can open the original
@@ -153,7 +153,8 @@ Implementation: `backend/src/agents/insuranceAgent.js`.
 - claim-risk classification and its arithmetic basis;
 - incident summary (count, open, recent, by severity, highest);
 - compliance summary (score, audit readiness, open violations, pending);
-- coverage status and any **user-recorded** policy details;
+- coverage status, every confirmed policy and counts for active / upcoming / expired /
+  incomplete / unreviewed records;
 - per-factor score and explanation;
 - prioritised recommendations;
 - claim documentation links to source records;
@@ -169,6 +170,8 @@ The agent does **not** estimate:
 - legal liability or underwriting decisions.
 
 A missing policy is recorded as an evidence gap, not as proof that the site is uninsured.
+An unreviewed extraction is never counted as verified cover; it is reported as a data gap and a
+recommendation until a reviewer confirms or discards it.
 
 ---
 
@@ -180,37 +183,58 @@ A missing policy is recorded as an evidence gap, not as proof that the site is u
 | `compliance_assessments` | one row per run | `siteId`, `complianceScore`, `auditReadiness`, `openViolations`, counts, weights, `dataGaps`, `assessedAt`, `insuranceCaseId` |
 | `compliance_checks` | one row per requirement per run | `assessmentId`, `requirementKey`, `category`, `status`, `evidence[]`, `finding`, `violation`, `recommendation`, `violationStatus`, `violationFingerprint` |
 | `insurance_cases` | one row per run | `assessmentId`, `riskScore`, `riskLevel`, `claimRisk`, `severity`, `factors[]`, `recommendations[]`, `documentation[]`, `coverage`, `dataGaps` |
-| `insurance_policies` | one policy record per site | `insurer`, `policyNumber`, `coverageLimit`, `currency`, `validFrom`, `validTo`, `notes` |
+| `insurance_policies` | confirmed policies for a site | `siteId`, `insurer`, `policyName`, `policyNumber`, `policyType`, `coverageLimit`, `currency`, `validFrom`, `validTo`, `insuredParty`, `projectDetails`, `coverageConditions`, `exclusions`, `otherInfo`, `verificationStatus`, `sourceDocumentId`, `sourcePages`, `notes` |
+| `insurance_documents` | uploaded PDFs and unreviewed extraction results | `siteId`, `originalName`, `storedPath`, `sha256`, `status`, `pageCount`, `usedOcr`, `extractionMethod`, `policies[]`, `confirmedPolicyIds[]`, `error` |
 
 Indexes that matter:
 
 - `ComplianceCheck {assessmentId, requirementKey}` unique — one finding per requirement per run.
-- `InsurancePolicy {siteId}` unique — one policy record per site.
+- `InsurancePolicy {siteId, validTo, updatedAt}` — site policy listing and expiry ordering.
+- `InsuranceDocument {siteId, sha256}` unique — prevents the same PDF being stored twice for a site.
 - `ComplianceAssessment {siteId, assessedAt}` and `InsuranceCase {siteId, assessedAt}` for history.
 
-Deleting a site cascades to incidents, assessments, checks, insurance cases and the policy.
+Deleting a site cascades to incidents, assessments, checks, insurance cases, policies and uploaded
+documents (including their stored PDF files).
+For an existing database, run `cd backend && npm run migrate:insurance-policies` once to remove
+the legacy unique `siteId` policy index; the server also calls `InsurancePolicy.syncIndexes()` at
+startup so the old index is dropped automatically.
 
 ### 5.1 Multiple-policy evaluation
 
-The current model deliberately stores **one policy record per site** (`InsurancePolicy.siteId` is
-unique), and `GET/PUT /compliance/policy` operate on that single record. The dashboard therefore
-presents one current-policy card and states that limitation explicitly.
+A site can store multiple confirmed policy records. Every assessment evaluates all confirmed
+policies, snapshots each one in `insurance.coverage.policies`, and stores the policy the agent
+treated as primary in `policyId`. Primary selection is deterministic: an Active policy with the
+latest expiry, otherwise the Upcoming policy with the earliest start, otherwise the most recently
+expired policy. The overview returns `policies` in display order plus `primaryPolicyId`.
 
-Supporting multiple policies would require backend work before the UI could list more than one:
+The agent flags expired, upcoming and incomplete records, and counts them separately. A record
+missing an insurer, policy number or expiry is marked incomplete rather than silently treated as
+full cover. The dashboard lists every recorded policy, lets a user add, edit or remove one, and
+marks the policy currently selected for assessment.
 
-- replace the unique `siteId` index with a policy identifier and a compound index such as
-  `{siteId, policyNumber}` (or an explicit `isPrimary` flag);
-- add collection endpoints (`GET/POST /compliance/policies`, `PATCH/DELETE
-  /compliance/policies/:id`) while keeping the existing single-policy routes as compatibility
-  wrappers;
-- record which policy an assessment used, for example `InsuranceCase.policyId`, so historical
-  coverage snapshots remain explainable;
-- define how overlapping dates, lapsed policies and a primary policy are selected for the
-  Insurance Agent;
-- extend validation, cascade deletion, tests and the report to handle a list.
+### 5.2 Insurance PDF intake and review
 
-Until those changes exist, the UI remains a single-policy design and does not imply that
-multiple policies are stored.
+`POST /compliance/documents` accepts a multipart PDF in the `document` field. The backend checks
+the bytes (not just the extension), enforces the size limit, computes SHA-256 for duplicate
+prevention, stores the file under the `insurance` upload category with a server-generated filename,
+and sends it to `POST /insurance/extract` on the Python service.
+
+Extraction is deterministic and local. PyMuPDF reads the embedded text layer; pages without enough
+text are rendered and passed to Tesseract OCR. The service splits combined PDFs into policy
+segments and returns only values supported by a pattern. Unrecognised fields are empty and listed
+in `missingFields`; no coverage amount, date or party is invented.
+
+Uploaded documents start as `Requires Review`. The API never exposes `storedPath`. A reviewer sees
+the extracted fields, missing-field indicators, source pages, source text and OCR notes, can edit
+the values, then confirms or discards the extraction. Confirmation creates `InsurancePolicy`
+records with `verificationStatus: Confirmed` and links them to the source document. Until then,
+the Insurance Agent ignores the extraction. Password-protected, corrupt, empty, oversized,
+non-PDF and unreadable documents are rejected; failed extractions are recorded as `Failed` and can
+be retried by uploading the same file again.
+
+The original `GET/PUT /compliance/policy` routes remain as compatibility wrappers for clients that
+expect one policy. New clients should use the `/compliance/policies` collection and ID-specific
+update/delete routes.
 
 ---
 
@@ -231,10 +255,22 @@ All endpoints are under `/api`.
 | GET | `/compliance/report?siteId=` | PDF download; `format=json` for structured data |
 | POST/GET | `/compliance/incidents` | Create / list incidents |
 | PATCH | `/compliance/incidents/:id` | Update status, description, reporter, severity |
-| GET/PUT | `/compliance/policy` | Read / upsert the site policy record |
+| GET/POST | `/compliance/policies` | List / add the site's confirmed policy records |
+| PATCH | `/compliance/policies/:id` | Update one policy record |
+| DELETE | `/compliance/policies/:id` | Remove one policy record |
+| GET/PUT | `/compliance/policy` | Compatibility read / upsert for the selected policy |
+| GET | `/compliance/documents?siteId=` | Uploaded PDFs with processing/review status |
+| POST | `/compliance/documents` | Multipart upload (`document` field); extracts policy candidates |
+| GET | `/compliance/documents/:id?siteId=` | One document with extracted policies and evidence |
+| POST | `/compliance/documents/:id/confirm` | Confirm reviewed policies and create records |
+| POST | `/compliance/documents/:id/discard` | Discard an unreviewed extraction |
+| DELETE | `/compliance/documents/:id?siteId=` | Remove the document and stored PDF; keeps confirmed policies |
+| GET | `/compliance/documents/:id/file?siteId=` | Site-scoped source PDF download |
 
-Validation rules: object IDs are checked, unknown sites return 404, invalid enums/numbers return
-400, and report generation requires an existing assessment.
+Validation rules: object IDs are checked; unknown sites return 404 for mutations and detail reads,
+while site-scoped list endpoints return an empty collection; invalid enums/numbers/dates return
+400; duplicate policy numbers and duplicate PDFs return 409; and report generation requires an
+existing assessment.
 
 ---
 
@@ -250,10 +286,17 @@ Route: `/compliance` (`frontend/src/pages/Compliance.jsx`).
 - **Assessment details:** every requirement with regulation, status, violation state, expandable
   evidence and a Resolve action.
 - **Incident register:** log an incident, view severity/status and close it.
-- **Current insurance policies:** the single policy record stored for the site, with insurer,
-  policy number, coverage limit, currency, validity dates and a live **Active / Expired /
-  Upcoming / Missing** status. The summary is read-only until **Edit policy** (or **Add policy**)
-  opens the existing form.
+- **Current insurance policies:** all confirmed policy records for the site, with policy name/type,
+  insurer, number, coverage limit, currency, validity dates and a live **Active / Expired /
+  Upcoming** status. The primary record is marked. Actions: add, edit, remove and open the source
+  PDF when one is linked.
+- **Insurance PDFs:** upload one or more PDFs. Documents show processing status, page count, OCR
+  use and extracted-policy count. **Review** opens the editable extraction with missing-field
+  indicators, source pages, source text and OCR notes; **Confirm policies** creates confirmed
+  records, while **Discard** creates nothing. **Remove** deletes the stored PDF and unlinks it from
+  confirmed policies.
+- Manual policy entry remains available as a fallback and can record coverage conditions,
+  exclusions, insured party and project details.
 - Both evidence forms are available before the first assessment, so a policy or incident can be
   recorded before the Compliance and Insurance Agents first run.
 - **Assessment history:** historical runs, explicitly labelled as assessment results rather than
@@ -314,8 +357,10 @@ cd frontend && npm test
 
 Coverage includes: evidence-backed PPE/electrical violations, pending vs compliant behaviour,
 confidence filtering, stale monitoring, incident/policy rules, category scoring, high/low
-insurance exposure, score bounds, missing policy handling, persistence, resolution carry-over,
-report generation, cascade deletion and the dashboard workflow.
+insurance exposure, multiple-policy status and counts, unreviewed-extraction gating, score bounds,
+missing policy handling, PDF text/OCR extraction, combined multi-policy PDFs, corrupt and
+password-protected PDFs, upload duplicate prevention, review/confirm/discard, persistence,
+resolution carry-over, report generation, cascade deletion and the dashboard workflow.
 
 ---
 
@@ -329,3 +374,8 @@ report generation, cascade deletion and the dashboard workflow.
 - Incidents are human-entered. The platform never infers an incident from an image.
 - The Insurance Agent is an exposure model, not an underwriting or claims engine.
 - Policy coverage is never invented; empty fields remain empty.
+- PDF extraction is a document-reading aid, not legal or underwriting verification. OCR output can
+  misread numbers and dates, so every extracted policy requires human review against the source
+  PDF before it is used by the agent.
+- Uploaded PDFs are stored on the server and served only through a site-scoped endpoint; document
+  contents and storage paths are never logged.

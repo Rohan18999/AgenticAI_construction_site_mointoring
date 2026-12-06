@@ -20,6 +20,12 @@ import {
   OPEN_INCIDENT_STATUSES,
 } from '../config/complianceRules.js';
 import ApiError from '../utils/ApiError.js';
+import {
+  decoratePolicies,
+  loadSitePolicies,
+  orderPolicies,
+  selectPrimaryPolicy,
+} from './insurancePolicies.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,7 +46,7 @@ export async function collectProjectEvidence(siteId, options = {}) {
   const windowDays = options.windowDays || EVIDENCE_WINDOW_DAYS;
   const since = daysAgo(now, windowDays);
 
-  const [site, hazards, assessments, alerts, incidents, policy, lastMedia] =
+  const [site, hazards, assessments, alerts, incidents, policyRecords, lastMedia] =
     await Promise.all([
       Site.findById(siteId).lean(),
       Hazard.find({
@@ -71,12 +77,15 @@ export async function collectProjectEvidence(siteId, options = {}) {
         .sort({ occurredAt: -1 })
         .limit(500)
         .lean(),
-      InsurancePolicy.findOne({ siteId }).lean(),
+      InsurancePolicy.find({ siteId }).sort({ validTo: -1, updatedAt: -1 }).limit(100).lean(),
       MonitoringImage.findOne({ siteId, status: 'Analyzed' })
         .sort({ analyzedAt: -1, createdAt: -1 })
         .select('analyzedAt createdAt')
         .lean(),
     ]);
+
+  const policies = decoratePolicies(policyRecords, now);
+  const policy = selectPrimaryPolicy(policies, now);
 
   return {
     site,
@@ -84,6 +93,7 @@ export async function collectProjectEvidence(siteId, options = {}) {
     assessments,
     alerts,
     incidents,
+    policies,
     policy,
     lastMediaAt: lastMedia?.analyzedAt || lastMedia?.createdAt || null,
     windowDays,
@@ -167,6 +177,7 @@ export async function runAssessment(siteId, options = {}) {
     ...insurance,
     assessmentId: assessment._id,
     siteId,
+    policyId: evidence.policy?._id || null,
     assessedAt: now,
   });
 
@@ -194,10 +205,11 @@ export async function getOverview(siteId) {
 
   const assessment = await latestAssessment(siteId);
   if (!assessment) {
-    const [policy, incidents] = await Promise.all([
-      InsurancePolicy.findOne({ siteId }).lean(),
+    const [policies, incidents] = await Promise.all([
+      loadSitePolicies(siteId),
       Incident.find({ siteId }).sort({ occurredAt: -1 }).limit(20).lean(),
     ]);
+    const policy = selectPrimaryPolicy(policies);
     return {
       site,
       assessment: null,
@@ -216,6 +228,8 @@ export async function getOverview(siteId) {
       })),
       insurance: null,
       policy,
+      policies: orderPolicies(policies, policy?._id),
+      primaryPolicyId: policy?._id || null,
       incidents,
       kpis: {
         complianceScore: null,
@@ -229,14 +243,16 @@ export async function getOverview(siteId) {
     };
   }
 
-  const [checks, insurance, policy, incidents] = await Promise.all([
+  const [checks, insurance, policies, incidents] = await Promise.all([
     ComplianceCheck.find({ assessmentId: assessment._id })
       .sort({ category: 1, weight: -1, requirementName: 1 })
       .lean(),
     InsuranceCase.findOne({ assessmentId: assessment._id }).lean(),
-    InsurancePolicy.findOne({ siteId }).lean(),
+    loadSitePolicies(siteId),
     Incident.find({ siteId }).sort({ occurredAt: -1 }).limit(20).lean(),
   ]);
+
+  const policy = selectPrimaryPolicy(policies);
 
   const openViolations = checks.filter(
     (check) => check.violationStatus === 'Open',
@@ -249,6 +265,8 @@ export async function getOverview(siteId) {
     categories: categoryBreakdown(checks),
     insurance,
     policy,
+    policies: orderPolicies(policies, policy?._id),
+    primaryPolicyId: policy?._id || null,
     incidents,
     kpis: {
       complianceScore: assessment.complianceScore,

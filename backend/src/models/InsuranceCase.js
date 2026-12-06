@@ -39,6 +39,13 @@ const insuranceCaseSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    /** The policy record the Insurance Agent used for this run. */
+    policyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'InsurancePolicy',
+      default: null,
+      index: true,
+    },
     status: {
       type: String,
       enum: ['Completed'],
@@ -89,11 +96,22 @@ const insuranceCaseSchema = new mongoose.Schema(
     /** Only values actually recorded by a user; nothing is estimated. */
     coverage: {
       status: { type: String, default: 'Not on file' },
+      policyId: { type: String, default: '' },
       insurer: { type: String, default: '' },
       policyNumber: { type: String, default: '' },
       coverageLimit: { type: Number, default: null },
       currency: { type: String, default: '' },
       validTo: { type: Date, default: null },
+      /** Snapshot of every confirmed policy evaluated in this run. */
+      policies: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      counts: {
+        total: { type: Number, default: 0 },
+        active: { type: Number, default: 0 },
+        upcoming: { type: Number, default: 0 },
+        expired: { type: Number, default: 0 },
+        incomplete: { type: Number, default: 0 },
+        unreviewed: { type: Number, default: 0 },
+      },
     },
     recommendations: { type: [String], default: [] },
     documentation: { type: [evidenceSchema], default: [] },

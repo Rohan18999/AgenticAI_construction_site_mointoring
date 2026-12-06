@@ -4,9 +4,10 @@ import path from 'node:path';
 import config from '../config/index.js';
 import ApiError from '../utils/ApiError.js';
 
-const CATEGORIES = new Set(['original', 'annotated']);
+const CATEGORIES = new Set(['original', 'annotated', 'insurance']);
 
 const EXTENSIONS = {
+  'application/pdf': '.pdf',
   'image/jpeg': '.jpg',
   'image/jpg': '.jpg',
   'image/png': '.png',

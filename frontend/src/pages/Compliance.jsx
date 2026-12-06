@@ -10,17 +10,26 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  confirmInsuranceExtraction,
   createIncident,
+  createInsurancePolicy,
+  deleteInsuranceDocument,
+  deleteInsurancePolicy,
+  discardInsuranceDocument,
   downloadComplianceReport,
   errorMessage,
   getComplianceHistory,
   getComplianceAssessment,
   getComplianceOverview,
+  getInsuranceDocument,
+  getInsuranceDocuments,
   getSites,
+  insuranceDocumentUrl,
   resolveComplianceCheck,
   runComplianceAssessment,
-  saveInsurancePolicy,
   updateIncident,
+  updateInsurancePolicy,
+  uploadInsuranceDocument,
 } from '../services/api.js';
 import StatCard from '../components/StatCard.jsx';
 import { RiskBadge, StatusBadge } from '../components/Badges.jsx';
@@ -136,13 +145,82 @@ function emptyIncidentForm() {
 function emptyPolicyForm() {
   return {
     insurer: '',
+    policyName: '',
     policyNumber: '',
+    policyType: '',
     coverageLimit: '',
     currency: '',
     validFrom: '',
     validTo: '',
+    insuredParty: '',
+    projectDetails: '',
+    coverageConditions: '',
+    exclusions: '',
+    otherInfo: '',
     notes: '',
   };
+}
+
+const REVIEW_FIELD_LABELS = {
+  insurer: 'Insurance provider',
+  policyName: 'Policy name',
+  policyNumber: 'Policy number',
+  policyType: 'Policy type',
+  coverageLimit: 'Coverage amount',
+  currency: 'Currency',
+  validFrom: 'Policy start date',
+  validTo: 'Policy expiry date',
+  insuredParty: 'Insured party',
+  projectDetails: 'Project or site details',
+  coverageConditions: 'Coverage conditions',
+  exclusions: 'Exclusions and limitations',
+  otherInfo: 'Other policy information',
+};
+
+const REVIEW_INPUTS = [
+  { key: 'insurer', label: 'Insurance provider', maxLength: 160 },
+  { key: 'policyName', label: 'Policy name', maxLength: 160 },
+  { key: 'policyNumber', label: 'Policy number', maxLength: 120 },
+  { key: 'policyType', label: 'Policy type', maxLength: 120 },
+  { key: 'coverageLimit', label: 'Coverage amount', type: 'number' },
+  { key: 'currency', label: 'Currency', maxLength: 8 },
+  { key: 'validFrom', label: 'Valid from', type: 'date' },
+  { key: 'validTo', label: 'Valid to', type: 'date' },
+  { key: 'insuredParty', label: 'Insured party', maxLength: 200 },
+  { key: 'projectDetails', label: 'Project or site details', maxLength: 500 },
+];
+
+function reviewPolicyFromExtraction(policy = {}) {
+  return {
+    insurer: policy.insurer || '',
+    policyName: policy.policyName || '',
+    policyNumber: policy.policyNumber || '',
+    policyType: policy.policyType || '',
+    coverageLimit: policy.coverageLimit ?? '',
+    currency: policy.currency || '',
+    validFrom: dateInput(policy.validFrom),
+    validTo: dateInput(policy.validTo),
+    insuredParty: policy.insuredParty || '',
+    projectDetails: policy.projectDetails || '',
+    coverageConditions: policy.coverageConditions || '',
+    exclusions: policy.exclusions || '',
+    otherInfo: policy.otherInfo || '',
+    notes: '',
+    sourcePages: policy.sourcePages || [],
+    sourceText: policy.sourceText || '',
+    fieldEvidence: policy.fieldEvidence || [],
+    missingFields: policy.missingFields || [],
+    extractionNotes: policy.extractionNotes || [],
+  };
+}
+
+function reviewMissingFields(policy = {}) {
+  return Object.entries(REVIEW_FIELD_LABELS)
+    .filter(([key]) => {
+      const value = policy[key];
+      return value === undefined || value === null || String(value).trim() === '';
+    })
+    .map(([, label]) => label);
 }
 
 export default function Compliance() {
@@ -153,6 +231,10 @@ export default function Compliance() {
   const [incidentForm, setIncidentForm] = useState(emptyIncidentForm);
   const [policyForm, setPolicyForm] = useState(emptyPolicyForm);
   const [policyFormOpen, setPolicyFormOpen] = useState(false);
+  const [editingPolicyId, setEditingPolicyId] = useState('');
+  const [documents, setDocuments] = useState([]);
+  const [reviewDocument, setReviewDocument] = useState(null);
+  const [reviewPolicies, setReviewPolicies] = useState([]);
   const [assessmentDetail, setAssessmentDetail] = useState(null);
   const [detailBusy, setDetailBusy] = useState('');
   const [detailError, setDetailError] = useState('');
@@ -161,13 +243,18 @@ export default function Compliance() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const policyFormSite = useRef(null);
+  const policyFileInput = useRef(null);
 
   const load = useCallback(async (selectedSite) => {
     if (!selectedSite) {
       setOverview(null);
       setHistory([]);
+      setDocuments([]);
       setPolicyForm(emptyPolicyForm());
       setPolicyFormOpen(false);
+      setEditingPolicyId('');
+      setReviewDocument(null);
+      setReviewPolicies([]);
       setAssessmentDetail(null);
       setDetailError('');
       policyFormSite.current = null;
@@ -179,12 +266,14 @@ export default function Compliance() {
     setAssessmentDetail(null);
     setDetailError('');
     try {
-      const [overviewData, historyData] = await Promise.all([
+      const [overviewData, historyData, documentData] = await Promise.all([
         getComplianceOverview(selectedSite),
         getComplianceHistory(selectedSite, 8),
+        getInsuranceDocuments(selectedSite).catch(() => []),
       ]);
       setOverview(overviewData);
       setHistory(historyData || []);
+      setDocuments(documentData || []);
       // The policy form is a data-entry form, not a read-only view of the
       // stored record. Clear it when the site changes so a draft cannot be
       // submitted against another site. Reloading the same site after an
@@ -193,6 +282,9 @@ export default function Compliance() {
         policyFormSite.current = selectedSite;
         setPolicyForm(emptyPolicyForm());
         setPolicyFormOpen(false);
+        setEditingPolicyId('');
+        setReviewDocument(null);
+        setReviewPolicies([]);
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -350,21 +442,35 @@ export default function Compliance() {
     setError('');
     setNotice('');
     try {
-      await saveInsurancePolicy({
+      const payload = {
         siteId,
         insurer: policyForm.insurer.trim(),
+        policyName: policyForm.policyName.trim(),
         policyNumber: policyForm.policyNumber.trim(),
+        policyType: policyForm.policyType.trim(),
         coverageLimit:
           policyForm.coverageLimit === '' ? null : Number(policyForm.coverageLimit),
         currency: policyForm.currency.trim(),
         validFrom: policyForm.validFrom || null,
         validTo: policyForm.validTo || null,
+        insuredParty: policyForm.insuredParty.trim(),
+        projectDetails: policyForm.projectDetails.trim(),
+        coverageConditions: policyForm.coverageConditions.trim(),
+        exclusions: policyForm.exclusions.trim(),
+        otherInfo: policyForm.otherInfo.trim(),
         notes: policyForm.notes.trim(),
-      });
-      setNotice('Policy record saved. Re-run the assessment to apply it.');
+      };
+      if (editingPolicyId) {
+        await updateInsurancePolicy(editingPolicyId, payload);
+        setNotice('Policy record updated. Re-run the assessment to apply it.');
+      } else {
+        await createInsurancePolicy(payload);
+        setNotice('Policy record added. Re-run the assessment to apply it.');
+      }
       await load(siteId);
       setPolicyForm(emptyPolicyForm());
       setPolicyFormOpen(false);
+      setEditingPolicyId('');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -376,11 +482,11 @@ export default function Compliance() {
     setError('');
     setNotice('');
     setPolicyForm(emptyPolicyForm());
+    setEditingPolicyId('');
     setPolicyFormOpen(true);
   }
 
-  function startEditPolicy() {
-    const policy = overview?.policy;
+  function startEditPolicy(policy = overview?.policy) {
     if (!policy) {
       startAddPolicy();
       return;
@@ -389,19 +495,166 @@ export default function Compliance() {
     setNotice('');
     setPolicyForm({
       insurer: policy.insurer || '',
+      policyName: policy.policyName || '',
       policyNumber: policy.policyNumber || '',
+      policyType: policy.policyType || '',
       coverageLimit: policy.coverageLimit ?? '',
       currency: policy.currency || '',
       validFrom: dateInput(policy.validFrom),
       validTo: dateInput(policy.validTo),
+      insuredParty: policy.insuredParty || '',
+      projectDetails: policy.projectDetails || '',
+      coverageConditions: policy.coverageConditions || '',
+      exclusions: policy.exclusions || '',
+      otherInfo: policy.otherInfo || '',
       notes: policy.notes || '',
     });
+    setEditingPolicyId(String(policy._id || ''));
     setPolicyFormOpen(true);
   }
 
   function cancelPolicyEdit() {
     setPolicyFormOpen(false);
     setPolicyForm(emptyPolicyForm());
+    setEditingPolicyId('');
+  }
+
+  async function removePolicy(policy) {
+    if (!siteId || !policy?._id) return;
+    setBusy(`policy-${policy._id}`);
+    setError('');
+    setNotice('');
+    try {
+      await deleteInsurancePolicy(policy._id, siteId);
+      setNotice('Policy record removed. Re-run the assessment to refresh the result.');
+      if (editingPolicyId === String(policy._id)) cancelPolicyEdit();
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function uploadPolicyPdf(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !siteId) return;
+    setBusy('upload');
+    setError('');
+    setNotice('');
+    try {
+      const document = await uploadInsuranceDocument(siteId, file);
+      setNotice(
+        document.policyCount
+          ? `PDF processed: ${document.policyCount} policy candidate(s) ready for review.`
+          : 'PDF processed. Review the extracted fields before confirming.',
+      );
+      await load(siteId);
+      if (document.status === 'Requires Review') {
+        const detail = await getInsuranceDocument(document._id, siteId);
+        setReviewDocument(detail);
+        setReviewPolicies((detail.policies || []).map(reviewPolicyFromExtraction));
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function startDocumentReview(document) {
+    if (!document?._id) return;
+    setBusy(`document-${document._id}`);
+    setError('');
+    setNotice('');
+    try {
+      const detail = await getInsuranceDocument(document._id, siteId);
+      setReviewDocument(detail);
+      setReviewPolicies((detail.policies || []).map(reviewPolicyFromExtraction));
+      setPolicyFormOpen(false);
+      setEditingPolicyId('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  function updateReviewPolicy(index, field, value) {
+    setReviewPolicies((prev) =>
+      prev.map((policy, policyIndex) =>
+        policyIndex === index ? { ...policy, [field]: value } : policy,
+      ),
+    );
+  }
+
+  function cancelReview() {
+    setReviewDocument(null);
+    setReviewPolicies([]);
+  }
+
+  async function confirmReview(event) {
+    event.preventDefault();
+    if (!reviewDocument?._id || !siteId) return;
+    setBusy('confirm-document');
+    setError('');
+    setNotice('');
+    try {
+      const result = await confirmInsuranceExtraction(reviewDocument._id, siteId, {
+        reviewedBy: 'Supervisor',
+        policies: reviewPolicies.map((policy) => ({
+          ...policy,
+          coverageLimit:
+            policy.coverageLimit === '' ? null : Number(policy.coverageLimit),
+        })),
+      });
+      setNotice(
+        `Confirmed ${result.policies.length} ${
+          result.policies.length === 1 ? 'policy' : 'policies'
+        }. Re-run the assessment to apply them.`,
+      );
+      cancelReview();
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function discardDocument(document) {
+    if (!document?._id || !siteId) return;
+    setBusy(`document-${document._id}`);
+    setError('');
+    setNotice('');
+    try {
+      await discardInsuranceDocument(document._id, siteId);
+      if (reviewDocument?._id === document._id) cancelReview();
+      setNotice('Extracted policies discarded. No policy record was created.');
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function removeDocument(document) {
+    if (!document?._id || !siteId) return;
+    setBusy(`document-${document._id}`);
+    setError('');
+    setNotice('');
+    try {
+      await deleteInsuranceDocument(document._id, siteId);
+      if (reviewDocument?._id === document._id) cancelReview();
+      setNotice('Insurance PDF removed. Confirmed policy records were kept.');
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
   }
 
   async function viewAssessmentDetail(item) {
@@ -429,6 +682,11 @@ export default function Compliance() {
   const checks = overview?.checks || [];
   const insurance = overview?.insurance || null;
   const policy = overview?.policy || null;
+  const policies = overview?.policies || (policy ? [policy] : []);
+  const primaryPolicyId = overview?.primaryPolicyId || policy?._id || '';
+  const pendingDocuments = documents.filter(
+    (document) => document.status === 'Requires Review',
+  );
   const categories = overview?.categories || [];
   const incidents = overview?.incidents || [];
   const kpis = overview?.kpis || {};
@@ -914,67 +1172,140 @@ export default function Compliance() {
             <div>
               <div className="panel-title">Current insurance policies</div>
               <p className="panel-note">
-                The current data model stores one policy record per site. Coverage limits are
-                shown only when entered from the policy document; the platform does not estimate
-                cover.
+                Add each recorded policy for this site. Coverage limits are shown only when
+                entered from the policy document; the platform does not estimate cover.
               </p>
             </div>
-            <span className="panel-count">{policy ? '1 policy' : 'No policy'}</span>
+            <div className="form-actions">
+              <span className="panel-count">
+                {policies.length
+                  ? `${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}`
+                  : 'No policy'}
+              </span>
+              <input
+                ref={policyFileInput}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="visually-hidden"
+                onChange={uploadPolicyPdf}
+                aria-label="Upload insurance PDF"
+              />
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                onClick={() => policyFileInput.current?.click()}
+                disabled={!siteId || busy === 'upload'}
+              >
+                <Icon name="upload" size={14} />
+                {busy === 'upload' ? 'Reading PDF…' : 'Upload PDF'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                onClick={startAddPolicy}
+                disabled={!siteId || busy === 'policy'}
+              >
+                Add policy
+              </button>
+            </div>
           </div>
 
-          {policy ? (
-            <div className="policy-summary" data-testid="policy-summary">
-              <div className="policy-summary-head">
-                <div>
-                  <div className="policy-summary-title">
-                    {policy.insurer || 'Insurer not recorded'}
-                  </div>
-                  <span className="cell-sub">
-                    Policy {policy.policyNumber || 'number not recorded'}
-                  </span>
-                </div>
-                <StatusBadge status={policyStatus(policy)} />
-              </div>
-              <dl className="policy-facts">
-                <div>
-                  <dt>Insurer</dt>
-                  <dd>{policy.insurer || 'Not recorded'}</dd>
-                </div>
-                <div>
-                  <dt>Policy number</dt>
-                  <dd>{policy.policyNumber || 'Not recorded'}</dd>
-                </div>
-                <div>
-                  <dt>Coverage limit</dt>
-                  <dd>{policyCoverage(policy)}</dd>
-                </div>
-                <div>
-                  <dt>Currency</dt>
-                  <dd>{policy.currency || 'Not recorded'}</dd>
-                </div>
-                <div>
-                  <dt>Valid from</dt>
-                  <dd>{formatPolicyDate(policy.validFrom)}</dd>
-                </div>
-                <div>
-                  <dt>Expires</dt>
-                  <dd>{formatPolicyDate(policy.validTo)}</dd>
-                </div>
-              </dl>
-              {policy.notes ? (
-                <p className="panel-note policy-notes">Notes: {policy.notes}</p>
-              ) : null}
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-small"
-                  onClick={startEditPolicy}
-                  disabled={busy === 'policy'}
+          {policies.length ? (
+            policies.map((item, index) => {
+              const isPrimary =
+                (primaryPolicyId && String(item._id) === String(primaryPolicyId)) ||
+                (!primaryPolicyId && index === 0);
+              return (
+                <div
+                  className="policy-summary"
+                  data-testid={isPrimary ? 'policy-summary' : `policy-summary-${item._id || index}`}
+                  key={item._id || index}
                 >
-                  Edit policy
-                </button>
-              </div>
-            </div>
+                  <div className="policy-summary-head">
+                    <div>
+                      <div className="policy-summary-title">
+                        {item.policyName || item.insurer || 'Insurer not recorded'}
+                      </div>
+                      <span className="cell-sub">
+                        {item.insurer || 'Insurer not recorded'} · Policy{' '}
+                        {item.policyNumber || 'number not recorded'}
+                        {isPrimary ? ' · Selected for assessment' : ''}
+                      </span>
+                    </div>
+                    <StatusBadge status={item.status || policyStatus(item)} />
+                  </div>
+                  <dl className="policy-facts">
+                    <div>
+                      <dt>Policy type</dt>
+                      <dd>{item.policyType || 'Not recorded'}</dd>
+                    </div>
+                    <div>
+                      <dt>Policy number</dt>
+                      <dd>{item.policyNumber || 'Not recorded'}</dd>
+                    </div>
+                    <div>
+                      <dt>Coverage limit</dt>
+                      <dd>{policyCoverage(item)}</dd>
+                    </div>
+                    <div>
+                      <dt>Currency</dt>
+                      <dd>{item.currency || 'Not recorded'}</dd>
+                    </div>
+                    <div>
+                      <dt>Valid from</dt>
+                      <dd>{formatPolicyDate(item.validFrom)}</dd>
+                    </div>
+                    <div>
+                      <dt>Expires</dt>
+                      <dd>{formatPolicyDate(item.validTo)}</dd>
+                    </div>
+                    {item.insuredParty ? (
+                      <div>
+                        <dt>Insured party</dt>
+                        <dd>{item.insuredParty}</dd>
+                      </div>
+                    ) : null}
+                    {item.projectDetails ? (
+                      <div>
+                        <dt>Project or site</dt>
+                        <dd>{item.projectDetails}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                  {item.notes ? (
+                    <p className="panel-note policy-notes">Notes: {item.notes}</p>
+                  ) : null}
+                  <div className="form-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small"
+                      onClick={() => startEditPolicy(item)}
+                      disabled={busy === 'policy'}
+                    >
+                      Edit policy
+                    </button>
+                    {item.sourceDocumentId ? (
+                      <a
+                        className="btn btn-ghost btn-small"
+                        href={insuranceDocumentUrl(item.sourceDocumentId, siteId)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Source PDF
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small btn-danger"
+                      onClick={() => removePolicy(item)}
+                      disabled={busy === `policy-${item._id}`}
+                    >
+                      {busy === `policy-${item._id}` ? 'Removing…' : 'Remove'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           ) : (
             <div className="policy-empty" data-testid="policy-summary">
               <StatusBadge status="Missing" />
@@ -982,22 +1313,216 @@ export default function Compliance() {
                 No insurance policy is recorded for this site. Add the real policy details so the
                 next assessment can evaluate coverage.
               </p>
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-small"
-                  onClick={startAddPolicy}
-                  disabled={!siteId}
-                >
-                  Add policy
-                </button>
-              </div>
             </div>
           )}
 
+          {documents.length ? (
+            <div className="insurance-documents" data-testid="insurance-documents">
+              <h4 className="mini-heading">Uploaded policy documents</h4>
+              <p className="panel-note">
+                Extracted fields stay unverified until a reviewer confirms them. Confirmed
+                policies are the only records the Insurance Agent uses.
+              </p>
+              {documents.map((document) => (
+                <div className="insurance-document-row" key={document._id}>
+                  <div className="insurance-document-info">
+                    <div className="policy-summary-title">
+                      {document.originalName || 'Insurance PDF'}
+                    </div>
+                    <span className="cell-sub">
+                      {document.pageCount
+                        ? `${document.pageCount} page(s)`
+                        : 'Page count unavailable'}{' '}
+                      · {document.policyCount} extracted candidate(s)
+                      {document.usedOcr ? ' · OCR used' : ''}
+                    </span>
+                    {document.status === 'Failed' && document.error ? (
+                      <p className="panel-note review-missing">{document.error}</p>
+                    ) : null}
+                  </div>
+                  <StatusBadge status={document.status} />
+                  <div className="form-actions">
+                    {document.status === 'Requires Review' ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-small"
+                        onClick={() => startDocumentReview(document)}
+                        disabled={busy === `document-${document._id}`}
+                      >
+                        {busy === `document-${document._id}` ? 'Loading…' : 'Review'}
+                      </button>
+                    ) : null}
+                    {document.sourceAvailable ? (
+                      <a
+                        className="btn btn-ghost btn-small"
+                        href={insuranceDocumentUrl(document._id, siteId)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Source PDF
+                      </a>
+                    ) : null}
+                    {document.status === 'Requires Review' ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => discardDocument(document)}
+                        disabled={busy === `document-${document._id}`}
+                      >
+                        Discard
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small btn-danger"
+                      onClick={() => removeDocument(document)}
+                      disabled={busy === `document-${document._id}`}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {reviewDocument ? (
+            <form
+              className="m3-form policy-review"
+              onSubmit={confirmReview}
+              data-testid="policy-review"
+            >
+              <div className="panel-heading">
+                <div>
+                  <h4 className="mini-heading">Review extracted policies</h4>
+                  <p className="panel-note">
+                    {reviewDocument.originalName || 'Uploaded PDF'} · Nothing is verified until
+                    you confirm. Missing fields are listed so they can be entered from the PDF.
+                  </p>
+                </div>
+                <StatusBadge status="Requires Review" />
+              </div>
+
+              {reviewPolicies.map((policy, index) => {
+                const missing = reviewMissingFields(policy);
+                return (
+                  <div className="review-policy" key={`review-${index}`}>
+                    <div className="policy-summary-head">
+                      <div className="policy-summary-title">Extracted policy {index + 1}</div>
+                      <StatusBadge status="Requires Review" />
+                    </div>
+                    {missing.length ? (
+                      <p className="panel-note review-missing">
+                        Missing or unclear: {missing.join(', ')}
+                      </p>
+                    ) : (
+                      <p className="panel-note review-complete">
+                        All key fields have a value. Check them against the source PDF.
+                      </p>
+                    )}
+
+                    <div className="m3-form-grid">
+                      {REVIEW_INPUTS.map((field) => (
+                        <label key={field.key}>
+                          {field.label}
+                          <input
+                            type={field.type || 'text'}
+                            min={field.type === 'number' ? '0' : undefined}
+                            step={field.type === 'number' ? '0.01' : undefined}
+                            value={policy[field.key] ?? ''}
+                            onChange={(event) =>
+                              updateReviewPolicy(index, field.key, event.target.value)
+                            }
+                            maxLength={field.maxLength}
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <label>
+                      Coverage conditions
+                      <textarea
+                        value={policy.coverageConditions}
+                        onChange={(event) =>
+                          updateReviewPolicy(index, 'coverageConditions', event.target.value)
+                        }
+                        maxLength={4000}
+                      />
+                    </label>
+                    <label>
+                      Exclusions and limitations
+                      <textarea
+                        value={policy.exclusions}
+                        onChange={(event) =>
+                          updateReviewPolicy(index, 'exclusions', event.target.value)
+                        }
+                        maxLength={4000}
+                      />
+                    </label>
+                    <label>
+                      Other policy information
+                      <textarea
+                        value={policy.otherInfo}
+                        onChange={(event) =>
+                          updateReviewPolicy(index, 'otherInfo', event.target.value)
+                        }
+                        maxLength={4000}
+                      />
+                    </label>
+
+                    {policy.extractionNotes?.length ? (
+                      <ul className="review-notes">
+                        {policy.extractionNotes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {policy.sourcePages?.length ? (
+                      <p className="panel-note">
+                        Source page(s): {policy.sourcePages.join(', ')}
+                      </p>
+                    ) : null}
+                    {policy.sourceText ? (
+                      <details className="review-source">
+                        <summary>Source text from the PDF</summary>
+                        <pre>{policy.sourceText}</pre>
+                      </details>
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!reviewPolicies.length || busy === 'confirm-document'}
+                >
+                  {busy === 'confirm-document' ? 'Confirming…' : 'Confirm policies'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={cancelReview}
+                  disabled={busy === 'confirm-document'}
+                >
+                  Cancel review
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-danger"
+                  onClick={() => discardDocument(reviewDocument)}
+                  disabled={busy === 'confirm-document'}
+                >
+                  Discard extraction
+                </button>
+              </div>
+            </form>
+          ) : null}
+
           {policyFormOpen ? (
             <form className="m3-form policy-form" onSubmit={savePolicy}>
-              <h4 className="mini-heading">{policy ? 'Edit policy' : 'Add policy'}</h4>
+              <h4 className="mini-heading">{editingPolicyId ? 'Edit policy' : 'Add policy'}</h4>
               <div className="m3-form-grid">
                 <label>
                   Insurer
@@ -1010,6 +1535,16 @@ export default function Compliance() {
                   />
                 </label>
                 <label>
+                  Policy name
+                  <input
+                    value={policyForm.policyName}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, policyName: event.target.value }))
+                    }
+                    maxLength={160}
+                  />
+                </label>
+                <label>
                   Policy number
                   <input
                     value={policyForm.policyNumber}
@@ -1017,6 +1552,17 @@ export default function Compliance() {
                       setPolicyForm((prev) => ({ ...prev, policyNumber: event.target.value }))
                     }
                     maxLength={120}
+                  />
+                </label>
+                <label>
+                  Policy type
+                  <input
+                    value={policyForm.policyType}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, policyType: event.target.value }))
+                    }
+                    maxLength={120}
+                    placeholder="e.g. Contractor's All Risk"
                   />
                 </label>
                 <label>
@@ -1063,7 +1609,59 @@ export default function Compliance() {
                     }
                   />
                 </label>
+                <label>
+                  Insured party
+                  <input
+                    value={policyForm.insuredParty}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, insuredParty: event.target.value }))
+                    }
+                    maxLength={200}
+                  />
+                </label>
+                <label>
+                  Project or site details
+                  <input
+                    value={policyForm.projectDetails}
+                    onChange={(event) =>
+                      setPolicyForm((prev) => ({ ...prev, projectDetails: event.target.value }))
+                    }
+                    maxLength={500}
+                  />
+                </label>
               </div>
+              <label>
+                Coverage conditions
+                <textarea
+                  value={policyForm.coverageConditions}
+                  onChange={(event) =>
+                    setPolicyForm((prev) => ({ ...prev, coverageConditions: event.target.value }))
+                  }
+                  maxLength={4000}
+                  placeholder="Scope of cover or insuring clauses from the policy."
+                />
+              </label>
+              <label>
+                Exclusions and limitations
+                <textarea
+                  value={policyForm.exclusions}
+                  onChange={(event) =>
+                    setPolicyForm((prev) => ({ ...prev, exclusions: event.target.value }))
+                  }
+                  maxLength={4000}
+                  placeholder="Excluded risks recorded in the policy document."
+                />
+              </label>
+              <label>
+                Other policy information
+                <textarea
+                  value={policyForm.otherInfo}
+                  onChange={(event) =>
+                    setPolicyForm((prev) => ({ ...prev, otherInfo: event.target.value }))
+                  }
+                  maxLength={4000}
+                />
+              </label>
               <label>
                 Policy notes
                 <textarea
@@ -1072,7 +1670,7 @@ export default function Compliance() {
                     setPolicyForm((prev) => ({ ...prev, notes: event.target.value }))
                   }
                   maxLength={2000}
-                  placeholder="Exclusions, endorsements or claim contact details."
+                  placeholder="Endorsements or claim contact details."
                 />
               </label>
               <div className="form-actions">

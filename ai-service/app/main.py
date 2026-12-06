@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.routers.analyze import router as analyze_router
+from app.routers.insurance import router as insurance_router
 from app.services import model_manager
 
 logging.basicConfig(
@@ -24,20 +25,27 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Construction Risk AI Service",
-    version="1.1.0",
-    description="Perception layer: PPE detection, site-condition/electrical hazard detection, image and video analysis.",
+    version="1.2.0",
+    description="Perception layer: PPE detection, site-condition/electrical hazard detection, image and video analysis, and insurance PDF extraction.",
     lifespan=lifespan,
 )
 
 app.include_router(analyze_router)
+app.include_router(insurance_router)
 
 
 @app.get("/")
 def root():
     return {
         "service": "construction-risk-ai",
-        "milestone": "M1-M2",
-        "endpoints": ["/health", "/model-info", "/analyze", "/analyze-video"],
+        "milestone": "M1-M3",
+        "endpoints": [
+            "/health",
+            "/model-info",
+            "/analyze",
+            "/analyze-video",
+            "/insurance/extract",
+        ],
     }
 
 
