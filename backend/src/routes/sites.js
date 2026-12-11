@@ -11,6 +11,10 @@ import InsuranceDocument from '../models/InsuranceDocument.js';
 import ComplianceAssessment from '../models/ComplianceAssessment.js';
 import ComplianceCheck from '../models/ComplianceCheck.js';
 import InsuranceCase from '../models/InsuranceCase.js';
+import ProjectIntelligence from '../models/ProjectIntelligence.js';
+import ProjectReport from '../models/ProjectReport.js';
+import ExecutiveAlert from '../models/ExecutiveAlert.js';
+import WorkflowRun from '../models/WorkflowRun.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../utils/logger.js';
 import { deleteImagesForSite } from '../services/monitoring.js';
@@ -150,6 +154,10 @@ sitesRouter.delete('/:id', async (req, res) => {
   await ComplianceCheck.deleteMany({ siteId: site._id });
   await ComplianceAssessment.deleteMany({ siteId: site._id });
   await InsuranceCase.deleteMany({ siteId: site._id });
+  await ProjectReport.deleteMany({ siteId: site._id });
+  await ExecutiveAlert.deleteMany({ siteId: site._id });
+  await WorkflowRun.deleteMany({ siteId: site._id });
+  await ProjectIntelligence.deleteMany({ siteId: site._id });
   await deleteImagesForSite(site._id);
   await site.deleteOne();
 

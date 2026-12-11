@@ -5,6 +5,7 @@ import ApiError from '../utils/ApiError.js';
 import { uploadRateLimit } from '../middleware/rateLimit.js';
 import * as monitoring from '../services/monitoring.js';
 import { resolveFile } from '../services/storage.js';
+import { scheduleProjectWorkflow } from '../services/orchestrator.js';
 
 export const monitoringRouter = express.Router();
 
@@ -43,6 +44,21 @@ const singleImage = wrapUpload(imageUpload, 'image', 'Image', config.upload.maxB
 const singleVideo = wrapUpload(videoUpload, 'video', 'Video', config.upload.maxVideoBytes);
 
 function respond(res, result) {
+  // M4 orchestration: a successful new analysis flows through the existing
+  // agents, the Intelligence Engine and the Reporting Agent without blocking
+  // the upload response. Duplicate uploads reuse their existing workflow.
+  if (
+    config.m4.autoOrchestrate &&
+    !result.duplicated &&
+    result.image?.status === 'Analyzed'
+  ) {
+    scheduleProjectWorkflow(result.image.siteId || result.siteId, {
+      trigger: 'monitoring',
+      requestedBy: 'Automatic monitoring pipeline',
+      idempotencyKey: `monitoring:${result.image._id}`,
+    });
+  }
+
   res.status(result.duplicated ? 200 : 201).json({
     duplicated: result.duplicated,
     mediaType: result.mediaType || result.image?.mediaType || 'image',

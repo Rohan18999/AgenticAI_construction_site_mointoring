@@ -184,6 +184,65 @@ export const createIncident = (payload) =>
 export const updateIncident = (id, payload) =>
   api.patch(`/compliance/incidents/${id}`, payload).then(unwrap);
 
+/* ------------------------------------------------------------- M4 executive */
+export const getExecutiveOverview = (siteId) =>
+  api.get('/executive/overview', { params: { siteId } }).then(unwrap);
+export const getExecutiveTrends = (siteId, days = 30) =>
+  api.get('/executive/trends', { params: { siteId, days } }).then(unwrap);
+export const runProjectWorkflow = (siteId, payload = {}) =>
+  api
+    .post('/executive/orchestrate', { siteId, ...payload }, { timeout: 180_000 })
+    .then(unwrap);
+export const getProjectWorkflows = (siteId, params = {}) =>
+  api.get('/executive/workflows', { params: { siteId, ...params } }).then(unwrap);
+export const getProjectWorkflow = (id) =>
+  api.get(`/executive/workflows/${id}`).then(unwrap);
+export const retryProjectWorkflow = (id, payload = {}) =>
+  api.post(`/executive/workflows/${id}/retry`, payload, { timeout: 180_000 }).then(unwrap);
+export const getExecutiveAlerts = (params = {}) =>
+  api.get('/executive/alerts', { params }).then(unwrap);
+export const updateExecutiveAlertStatus = (id, status, reviewedBy = 'Supervisor') =>
+  api.patch(`/executive/alerts/${id}/status`, { status, reviewedBy }).then(unwrap);
+export const getDeploymentStatus = () =>
+  api
+    .get('/executive/deployment', { validateStatus: (status) => status === 200 || status === 503 })
+    .then(unwrap);
+
+/* -------------------------------------------------- risk intelligence engine */
+export const getIntelligenceOverview = (siteId) =>
+  api.get('/intelligence/overview', { params: { siteId } }).then(unwrap);
+export const runIntelligenceAssessment = (siteId, generatedBy = 'Supervisor') =>
+  api.post('/intelligence/assess', { siteId, generatedBy }).then(unwrap);
+export const getIntelligenceHistory = (siteId, limit = 20) =>
+  api.get('/intelligence/history', { params: { siteId, limit } }).then(unwrap);
+export const getIntelligenceRun = (id) =>
+  api.get(`/intelligence/${id}`).then(unwrap);
+
+/* ------------------------------------------------------------------ reports */
+export const getProjectReports = (params = {}) =>
+  api.get('/reports', { params }).then(unwrap);
+export const getLatestProjectReports = (siteId) =>
+  api.get('/reports/latest', { params: { siteId } }).then(unwrap);
+export const generateProjectReports = (siteId, payload = {}) =>
+  api.post('/reports/generate', { siteId, ...payload }, { timeout: 180_000 }).then(unwrap);
+export const getProjectReport = (id) => api.get(`/reports/${id}`).then(unwrap);
+export const projectReportPdfUrl = (id) =>
+  `${api.defaults.baseURL}/reports/${id}/pdf`;
+
+/** Download a stored project report and return its filename. */
+export function downloadProjectReportPdf(reportId) {
+  return api
+    .get(`/reports/${reportId}/pdf`, { responseType: 'blob' })
+    .then((response) => {
+      const disposition = response.headers?.['content-disposition'] || '';
+      const match = /filename="([^"]+)"/.exec(disposition);
+      return {
+        blob: response.data,
+        filename: match?.[1] || 'project-report.pdf',
+      };
+    });
+}
+
 /** Download the PDF compliance report and return its filename. */
 export function downloadComplianceReport(siteId) {
   return api
@@ -245,5 +304,24 @@ export default {
   createIncident,
   updateIncident,
   downloadComplianceReport,
+  getExecutiveOverview,
+  getExecutiveTrends,
+  runProjectWorkflow,
+  getProjectWorkflows,
+  getProjectWorkflow,
+  retryProjectWorkflow,
+  getExecutiveAlerts,
+  updateExecutiveAlertStatus,
+  getDeploymentStatus,
+  getIntelligenceOverview,
+  runIntelligenceAssessment,
+  getIntelligenceHistory,
+  getIntelligenceRun,
+  getProjectReports,
+  getLatestProjectReports,
+  generateProjectReports,
+  getProjectReport,
+  projectReportPdfUrl,
+  downloadProjectReportPdf,
   errorMessage,
 };

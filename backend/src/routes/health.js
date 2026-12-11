@@ -20,10 +20,19 @@ healthRouter.get('/', async (req, res) => {
   res.status(healthy ? 200 : 503).json({
     status: healthy ? 'ok' : 'degraded',
     service: 'construction-risk-backend',
+    milestone: 'M4',
     environment: config.env,
     uptimeSeconds: Math.round(process.uptime()),
     database: { state: dbState, name: mongoose.connection.name || null },
     aiService: ai,
+    components: {
+      intelligenceEngine: 'ready',
+      reportingAgent: 'ready',
+      orchestration: {
+        status: 'ready',
+        autoOrchestrate: config.m4.autoOrchestrate,
+      },
+    },
   });
 });
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end M3 check:
+# End-to-end M4 check:
 # site -> upload -> YOLO -> Site Risk + Safety Agents -> Mongo -> analytics -> review
-#      -> Compliance Agent + Insurance Agent -> report.
+#      -> Compliance Agent + Insurance Agent -> orchestration -> intelligence
+#      -> executive dashboard + reports.
 # Requires the AI service (8000), backend (4100) and MongoDB to be running.
 set -euo pipefail
 
@@ -31,7 +32,7 @@ pass "backend + MongoDB + AI model are healthy"
 
 step "2. Create a site"
 site="$(curl -fsS -X POST "$BASE_URL/sites" -H 'Content-Type: application/json' \
-  -d "{\"name\":\"E2E M3 Site $(date +%s)\",\"location\":\"Hyderabad\",\"description\":\"Automated M3 E2E run\"}")"
+  -d "{\"name\":\"E2E M4 Site $(date +%s)\",\"location\":\"Hyderabad\",\"description\":\"Automated M4 E2E run\"}")"
 SITE_ID="$(json_get "$site" "d['_id']")"
 [[ -n "$SITE_ID" ]] || fail "site creation returned no id"
 pass "site $SITE_ID created"
@@ -221,7 +222,54 @@ grep -qi 'filename="compliance-report-.*\.pdf"' "$report_headers" || fail "repor
 [[ "$(wc -c < "$report_file" | tr -d ' ')" -gt 4000 ]] || fail "PDF report is unexpectedly small"
 pass "PDF report generated ($(wc -c < "$report_file" | tr -d ' ') bytes)"
 
-step "15. Site cascade delete removes safety and M3 data too"
+step "15. M4 orchestration, project intelligence and reports"
+m4_run="$(curl -fsS -X POST "$BASE_URL/executive/orchestrate" -H 'Content-Type: application/json' \
+  -d "{\"siteId\":\"$SITE_ID\",\"requestedBy\":\"E2E Supervisor\",\"idempotencyKey\":\"e2e-m4-$SITE_ID\"}")" \
+  || fail "M4 workflow failed"
+[[ "$(json_get "$m4_run" "d['workflow']['status']")" == "Completed" ]] \
+  || fail "workflow status is $(json_get "$m4_run" "d['workflow']['status']")"
+[[ "$(json_get "$m4_run" "len(d['workflow']['steps'])")" == "6" ]] || fail "workflow did not record six steps"
+[[ "$(json_get "$m4_run" "all(s['status'] == 'Completed' for s in d['workflow']['steps'])")" == "True" ]] \
+  || fail "workflow contains a failed step"
+[[ "$(json_get "$m4_run" "len(d['intelligence']['components'])")" == "4" ]] \
+  || fail "intelligence did not score all four components"
+[[ "$(json_get "$m4_run" "str(0 <= d['intelligence']['projectRiskScore'] <= 100).lower()")" == "true" ]] \
+  || fail "project risk score is outside 0–100"
+[[ "$(json_get "$m4_run" "len(d['reports'])")" == "4" ]] || fail "expected four project reports"
+[[ "$(json_get "$m4_run" "sorted(r['reportType'] for r in d['reports'])")" == "['audit', 'daily', 'executive', 'health']" ]] \
+  || fail "report types are incomplete"
+[[ "$(json_get "$m4_run" "d['intelligence']['forecast']['horizonDays']")" == "7" ]] \
+  || fail "forecast horizon is not seven days"
+pass "workflow completed: project risk $(json_get "$m4_run" "d['intelligence']['projectRiskScore']")/100 ($(json_get "$m4_run" "d['intelligence']['projectRiskLevel']")), 4 reports, $(json_get "$m4_run" "d['alerts']['total']") alert condition(s)"
+
+step "15a. Executive dashboard, intelligence history and report PDF"
+exec_overview="$(curl -fsS "$BASE_URL/executive/overview?siteId=$SITE_ID")"
+[[ "$(json_get "$exec_overview" "str(d['hasIntelligence']).lower()")" == "true" ]] || fail "executive overview has no intelligence"
+[[ "$(json_get "$exec_overview" "len(d['agents'])")" == "6" ]] || fail "executive overview is missing agent statuses"
+[[ "$(json_get "$exec_overview" "len([r for r in d['reports'] if r])")" == "4" ]] || fail "executive overview is missing reports"
+[[ "$(json_get "$exec_overview" "len(d['modules']) >= 5")" == "True" ]] || fail "module access list is incomplete"
+intel_overview="$(curl -fsS "$BASE_URL/intelligence/overview?siteId=$SITE_ID")"
+[[ "$(json_get "$intel_overview" "len(d['history']) >= 1")" == "True" ]] || fail "intelligence history is empty"
+report_list="$(curl -fsS "$BASE_URL/reports?siteId=$SITE_ID")"
+[[ "$(json_get "$report_list" "d['total'] >= 4")" == "True" ]] || fail "report history is incomplete"
+M4_REPORT_ID="$(json_get "$report_list" "d['items'][0]['_id']")"
+m4_pdf_headers="$TMP/m4-report.headers"
+m4_pdf="$TMP/m4-report.pdf"
+curl -fsS -D "$m4_pdf_headers" -o "$m4_pdf" "$BASE_URL/reports/$M4_REPORT_ID/pdf" \
+  || fail "project report PDF download failed"
+grep -qi '^content-type: application/pdf' "$m4_pdf_headers" || fail "project report is not a PDF"
+[[ "$(head -c 5 "$m4_pdf")" == "%PDF-" ]] || fail "project report body is not a PDF"
+[[ "$(wc -c < "$m4_pdf" | tr -d ' ')" -gt 3000 ]] || fail "project report PDF is unexpectedly small"
+m4_alert_id="$(json_get "$exec_overview" "d['alerts'][0]['_id'] if d['alerts'] else ''")"
+if [[ -n "$m4_alert_id" ]]; then
+  curl -fsS -X PATCH "$BASE_URL/executive/alerts/$m4_alert_id/status" -H 'Content-Type: application/json' \
+    -d '{"status":"Acknowledged","reviewedBy":"E2E Supervisor"}' >/dev/null \
+    || fail "executive alert acknowledgement failed"
+  pass "executive alert acknowledged"
+fi
+pass "executive overview, intelligence history and PDF report verified ($(wc -c < "$m4_pdf" | tr -d ' ') bytes)"
+
+step "16. Site cascade delete removes safety, M3 and M4 data too"
 if [[ "$KEEP" == "1" ]]; then
   pass "KEEP=1 — site $SITE_ID left in place"
 else
@@ -234,6 +282,9 @@ else
   remaining_checks="$(curl -fsS "$BASE_URL/compliance/checks?siteId=$SITE_ID")"
   remaining_policies="$(curl -fsS "$BASE_URL/compliance/policies?siteId=$SITE_ID")"
   remaining_documents="$(curl -fsS "$BASE_URL/compliance/documents?siteId=$SITE_ID")"
+  remaining_reports="$(curl -fsS "$BASE_URL/reports?siteId=$SITE_ID")"
+  remaining_workflows="$(curl -fsS "$BASE_URL/executive/workflows?siteId=$SITE_ID")"
+  exec_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/executive/overview?siteId=$SITE_ID")"
   [[ "$(json_get "$remaining" "d['total']")" == "0" ]] || fail "hazards survived site deletion"
   [[ "$(json_get "$remaining_safety" "d['total']")" == "0" ]] || fail "assessments survived site deletion"
   [[ "$(json_get "$remaining_alerts" "d['total']")" == "0" ]] || fail "alerts survived site deletion"
@@ -242,7 +293,10 @@ else
   [[ "$(json_get "$remaining_checks" "d['total']")" == "0" ]] || fail "compliance checks survived site deletion"
   [[ "$(json_get "$remaining_policies" "len(d)")" == "0" ]] || fail "insurance policies survived site deletion"
   [[ "$(json_get "$remaining_documents" "len(d)")" == "0" ]] || fail "insurance documents survived site deletion"
-  pass "site, images, hazards, safety records, incidents, insurance documents and compliance findings removed"
+  [[ "$(json_get "$remaining_reports" "d['total']")" == "0" ]] || fail "project reports survived site deletion"
+  [[ "$(json_get "$remaining_workflows" "d['total']")" == "0" ]] || fail "workflow runs survived site deletion"
+  [[ "$exec_status" == "404" ]] || fail "executive overview still resolves after site deletion (HTTP $exec_status)"
+  pass "site, images, hazards, safety, M3 and M4 records removed"
 fi
 
-printf '\n\033[32mE2E PASSED\033[0m — upload → AI → agents → Mongo → safety analytics → compliance & insurance.\n'
+printf '\n\033[32mE2E PASSED\033[0m — upload → AI → agents → Mongo → safety → compliance & insurance → intelligence → reports.\n'

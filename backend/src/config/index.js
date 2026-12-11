@@ -58,7 +58,17 @@ export const config = {
   rateLimit: {
     windowMs: int(process.env.UPLOAD_RATE_WINDOW_MS, 60_000),
     max: int(process.env.UPLOAD_RATE_MAX, 20),
+    workflowWindowMs: int(process.env.WORKFLOW_RATE_WINDOW_MS, 60_000),
+    workflowMax: int(process.env.WORKFLOW_RATE_MAX, 6),
   },
+  m4: {
+    // Automatic orchestration after a successful monitoring upload. Disabled
+    // in the test environment so API tests stay deterministic.
+    autoOrchestrate:
+      process.env.M4_AUTO_ORCHESTRATE !== 'false' && process.env.NODE_ENV !== 'test',
+  },
+  serveFrontend:
+    process.env.SERVE_FRONTEND === 'true' || process.env.NODE_ENV === 'production',
   projectRoot,
 };
 

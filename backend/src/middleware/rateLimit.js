@@ -14,4 +14,17 @@ export const uploadRateLimit = rateLimit({
   },
 });
 
+/** Orchestration runs are expensive: limit manual full-workflow requests. */
+export const workflowRateLimit = rateLimit({
+  windowMs: config.rateLimit.workflowWindowMs,
+  max: config.rateLimit.workflowMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: `Too many workflow runs. Limit is ${config.rateLimit.workflowMax} per ${Math.round(
+      config.rateLimit.workflowWindowMs / 1000,
+    )} seconds.`,
+  },
+});
+
 export default uploadRateLimit;

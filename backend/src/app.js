@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import path from 'node:path';
+import fs from 'node:fs';
 import config from './config/index.js';
 import logger from './utils/logger.js';
 import healthRouter from './routes/health.js';
@@ -11,6 +13,9 @@ import hazardsRouter from './routes/hazards.js';
 import dashboardRouter from './routes/dashboard.js';
 import safetyRouter from './routes/safety.js';
 import complianceRouter from './routes/compliance.js';
+import intelligenceRouter from './routes/intelligence.js';
+import reportsRouter from './routes/reports.js';
+import executiveRouter from './routes/executive.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 export function createApp() {
@@ -42,8 +47,9 @@ export function createApp() {
   app.get('/', (req, res) => {
     res.json({
       name: 'Construction Risk Intelligence API',
-      milestone: 'M3',
+      milestone: 'M4',
       docs: '/api/health',
+      executive: '/api/executive/overview?siteId=',
     });
   });
 
@@ -55,6 +61,30 @@ export function createApp() {
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/safety', safetyRouter);
   app.use('/api/compliance', complianceRouter);
+  app.use('/api/intelligence', intelligenceRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/executive', executiveRouter);
+
+  // In production the API can serve the built React application, making the
+  // platform one deployable unit. Development continues to use Vite on :5173.
+  if (config.serveFrontend) {
+    const frontendDist = path.resolve(config.projectRoot, 'frontend', 'dist');
+    if (fs.existsSync(frontendDist)) {
+      app.use(express.static(frontendDist));
+      app.use((req, res, next) => {
+        if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/health')) {
+          return next();
+        }
+        return res.sendFile(path.join(frontendDist, 'index.html'), (error) => {
+          if (error) next();
+        });
+      });
+    } else {
+      logger.warn('SERVE_FRONTEND is enabled but frontend/dist does not exist', {
+        frontendDist,
+      });
+    }
+  }
 
   app.use(notFound);
   app.use(errorHandler);

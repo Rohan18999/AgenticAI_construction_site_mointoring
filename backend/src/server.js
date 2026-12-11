@@ -5,6 +5,10 @@ import logger from './utils/logger.js';
 import { ensureDirs } from './services/storage.js';
 import InsurancePolicy from './models/InsurancePolicy.js';
 import InsuranceDocument from './models/InsuranceDocument.js';
+import ExecutiveAlert from './models/ExecutiveAlert.js';
+import WorkflowRun from './models/WorkflowRun.js';
+import ProjectIntelligence from './models/ProjectIntelligence.js';
+import ProjectReport from './models/ProjectReport.js';
 
 async function main() {
   await ensureDirs();
@@ -16,7 +20,15 @@ async function main() {
 
   // The single-policy design enforced a unique siteId index. Sync indexes on
   // startup so an existing development database can store multiple policies.
-  await Promise.all([InsurancePolicy.syncIndexes(), InsuranceDocument.syncIndexes()]);
+  // M4 adds unique dedupe/idempotency keys for alerts and workflow runs.
+  await Promise.all([
+    InsurancePolicy.syncIndexes(),
+    InsuranceDocument.syncIndexes(),
+    ExecutiveAlert.syncIndexes(),
+    WorkflowRun.syncIndexes(),
+    ProjectIntelligence.syncIndexes(),
+    ProjectReport.syncIndexes(),
+  ]);
 
   const app = createApp();
   const server = app.listen(config.port, () => {
