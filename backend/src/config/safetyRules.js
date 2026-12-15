@@ -1,11 +1,45 @@
 /** Shared PPE / safety policy definitions used by the agent, API and models. */
 
 export const PPE_RULES = [
-  { item: 'helmet', missingClass: 'no_helmet', label: 'Safety Helmet', severity: 'Critical' },
-  { item: 'vest', missingClass: 'no_vest', label: 'Safety Vest', severity: 'High' },
-  { item: 'gloves', missingClass: 'no_gloves', label: 'Safety Gloves', severity: 'High' },
-  { item: 'boots', missingClass: 'no_boots', label: 'Safety Boots', severity: 'High' },
-  { item: 'goggles', missingClass: 'no_goggle', label: 'Safety Goggles', severity: 'Medium' },
+  {
+    item: 'helmet',
+    missingClass: 'no_helmet',
+    label: 'Safety Helmet',
+    severity: 'Critical',
+    recommendation:
+      'Stop the task and issue a safety helmet before work continues. Verify the chin strap is fastened.',
+  },
+  {
+    item: 'vest',
+    missingClass: 'no_vest',
+    label: 'Safety Vest',
+    severity: 'High',
+    recommendation:
+      'Issue a high-visibility vest and confirm it is worn over the outer layer.',
+  },
+  {
+    item: 'gloves',
+    missingClass: 'no_gloves',
+    label: 'Safety Gloves',
+    severity: 'High',
+    recommendation: 'Provide task-appropriate gloves and confirm they fit the worker.',
+  },
+  {
+    item: 'boots',
+    missingClass: 'no_boots',
+    label: 'Safety Boots',
+    severity: 'High',
+    recommendation:
+      'Require safety boots before the worker re-enters the work area and record the issue.',
+  },
+  {
+    item: 'goggles',
+    missingClass: 'no_goggle',
+    label: 'Safety Goggles',
+    severity: 'Medium',
+    recommendation:
+      'Issue eye protection suitable for the task and confirm it is worn over the eyes.',
+  },
 ];
 
 export const PPE_ITEMS = PPE_RULES.map((rule) => rule.item);

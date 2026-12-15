@@ -79,6 +79,7 @@ monitoringRouter.post('/upload', uploadRateLimit, singleImage, async (req, res) 
     siteId,
     file: req.file,
     annotated: req.body?.annotate !== 'false',
+    zone: req.body?.zone || undefined,
   });
 
   respond(res, result);
@@ -92,6 +93,33 @@ monitoringRouter.post('/upload-video', uploadRateLimit, singleVideo, async (req,
     siteId,
     file: req.file,
     annotated: req.body?.annotate !== 'false',
+    zone: req.body?.zone || undefined,
+  });
+
+  respond(res, result);
+});
+
+/**
+ * CCTV / NVR snapshot ingest.
+ *
+ * A camera gateway pushes one still frame; the analysis pipeline is identical
+ * to a manual upload. The platform does not hold camera credentials or pull an
+ * RTSP stream, which keeps the integration inside the existing validation,
+ * deduplication and audit boundary.
+ */
+monitoringRouter.post('/snapshot', uploadRateLimit, singleImage, async (req, res) => {
+  const siteId = req.body?.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  const camera = String(req.body?.camera || '').trim();
+  if (!camera) throw ApiError.badRequest('camera is required for a CCTV snapshot');
+
+  const result = await monitoring.uploadAndAnalyze({
+    siteId,
+    file: req.file,
+    annotated: req.body?.annotate !== 'false',
+    zone: req.body?.zone || undefined,
+    camera,
+    sourceType: 'CCTV',
   });
 
   respond(res, result);

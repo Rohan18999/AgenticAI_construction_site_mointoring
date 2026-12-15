@@ -1,4 +1,4 @@
-import Site from '../models/Site.js';
+import Site, { DEFAULT_ZONE } from '../models/Site.js';
 import MonitoringImage from '../models/MonitoringImage.js';
 import Hazard from '../models/Hazard.js';
 import config from '../config/index.js';
@@ -8,6 +8,7 @@ import * as aiService from './aiService.js';
 import * as storage from './storage.js';
 import { run as runRiskAgent } from '../agents/siteRiskAgent.js';
 import { run as runSafetyAgent, SAFETY_RULES_VERSION } from '../agents/safetyAgent.js';
+import { notifySafetyAlerts } from './notifications.js';
 import SafetyAssessment from '../models/SafetyAssessment.js';
 import SafetyAlert from '../models/SafetyAlert.js';
 
@@ -129,6 +130,12 @@ export function summariseAssessments(assessments = []) {
     (count, item) => count + (item.unknownItems?.length || 0),
     0,
   );
+  const behaviorCounts = {};
+  assessments.forEach((item) => {
+    (item.behaviorFlags || []).forEach((flag) => {
+      behaviorCounts[flag.key] = (behaviorCounts[flag.key] || 0) + 1;
+    });
+  });
   return {
     rulesVersion: assessments[0]?.rulesVersion || SAFETY_RULES_VERSION,
     requiredPpe: assessments[0]?.requiredPpe || [],
@@ -141,6 +148,9 @@ export function summariseAssessments(assessments = []) {
     fullyVerifiedCompliant,
     violationWorkers,
     unverifiedWorkers,
+    unsafeBehaviorWorkers: assessments.filter((item) => (item.behaviorFlags || []).length > 0)
+      .length,
+    behaviorCounts,
     nonCompliantWorkers: totalWorkers - compliantWorkers,
     complianceRate: totalWorkers
       ? Math.round((compliantWorkers / totalWorkers) * 10000) / 100
@@ -179,8 +189,10 @@ export async function persistSafetyAlerts(image, assessments) {
               violationType: violation.type,
               ppeType: violation.ppeType,
               severity: violation.severity,
+              zone: assessment.zone || image.zone || 'Site-wide',
               title: `${violation.ppeType} safety violation`,
               message: violation.description,
+              recommendation: assessment.recommendation || '',
               dedupeKey,
               status: 'Open',
               firstSeenAt: now,
@@ -254,9 +266,29 @@ function mediaFields(analysis) {
  * All derived records are cleaned up if any step fails, so a retry can never
  * be blocked by orphaned assessments or alerts.
  */
-export async function uploadAndAnalyze({ siteId, file, annotated = true, site = null } = {}) {
+export async function uploadAndAnalyze({
+  siteId,
+  file,
+  annotated = true,
+  site = null,
+  zone = DEFAULT_ZONE,
+  camera = '',
+  sourceType = 'Upload',
+} = {}) {
   if (!site) site = await Site.findById(siteId);
   if (!site) throw ApiError.notFound('Site not found');
+
+  const mediaZone = String(zone || DEFAULT_ZONE).trim().slice(0, 120) || DEFAULT_ZONE;
+  const configuredZones = (site.zones || []).map((item) => item.name).filter(Boolean);
+  if (
+    configuredZones.length &&
+    mediaZone !== DEFAULT_ZONE &&
+    !configuredZones.includes(mediaZone)
+  ) {
+    throw ApiError.badRequest(
+      `Unknown zone "${mediaZone}". Configured zones: ${configuredZones.join(', ')}`,
+    );
+  }
 
   const isVideo = isVideoMimetype(file?.mimetype);
   if (isVideo) validateVideoFile(file);
@@ -282,6 +314,9 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
       mimetype: file.mimetype,
       size: file.size,
       mediaType: isVideo ? 'video' : 'image',
+      sourceType: sourceType === 'CCTV' ? 'CCTV' : 'Upload',
+      camera: String(camera || '').slice(0, 120),
+      zone: mediaZone,
       status: 'Analyzing',
     });
   } catch (error) {
@@ -310,6 +345,7 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
         siteId: image.siteId,
         imageId: image._id,
         modelVersion: analysis.modelVersion,
+        zone: mediaZone,
       },
     );
 
@@ -336,6 +372,7 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
         siteId: image.siteId,
         imageId: image._id,
         requiredPpe: site.requiredPpe,
+        zone: mediaZone,
       },
     );
 
@@ -354,6 +391,19 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
 
     await persistSafetyAlerts(image, assessments);
 
+    const safetyAlerts = await SafetyAlert.find({ imageId: image._id }).sort({ createdAt: -1 });
+
+    // Module 8: notify on new High/Critical alerts without letting a transport
+    // problem fail the analysis that produced the evidence.
+    try {
+      await notifySafetyAlerts(site, safetyAlerts);
+    } catch (notificationError) {
+      logger.warn('Safety alert notification dispatch failed', {
+        imageId: String(image._id),
+        error: notificationError.message,
+      });
+    }
+
     image.set({
       ...mediaFields(analysis),
       status: 'Analyzed',
@@ -369,7 +419,6 @@ export async function uploadAndAnalyze({ siteId, file, annotated = true, site = 
     await image.save();
 
     const hazards = await Hazard.find({ imageId: image._id }).sort({ riskScore: -1 });
-    const safetyAlerts = await SafetyAlert.find({ imageId: image._id }).sort({ createdAt: -1 });
 
     logger.info(isVideo ? 'Video analyzed' : 'Image analyzed', {
       imageId: image._id.toString(),
@@ -428,7 +477,7 @@ export async function listImages({ siteId, mediaType, page = 1, limit = 20 } = {
   const [items, total] = await Promise.all([
     MonitoringImage.find(filter)
       .select(
-        'siteId mediaType originalFilename status width height durationSec fps sampledFrames hazardCount modelVersion inferenceMs originalPath annotatedPath createdAt analyzedAt error',
+        'siteId mediaType sourceType camera zone originalFilename status width height durationSec fps sampledFrames hazardCount modelVersion inferenceMs originalPath annotatedPath createdAt analyzedAt error',
       )
       .populate('siteId', 'name location')
       .sort({ createdAt: -1 })

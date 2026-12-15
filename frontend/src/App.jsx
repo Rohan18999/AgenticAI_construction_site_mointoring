@@ -9,6 +9,9 @@ import Safety from './pages/Safety.jsx';
 import Compliance from './pages/Compliance.jsx';
 import Executive from './pages/Executive.jsx';
 import Reports from './pages/Reports.jsx';
+import Insurance from './pages/Insurance.jsx';
+import Workflows from './pages/Workflows.jsx';
+import Notifications from './pages/Notifications.jsx';
 
 export default function App() {
   return (
@@ -21,6 +24,9 @@ export default function App() {
         <Route path="/hazards/:id" element={<HazardDetail />} />
         <Route path="/safety" element={<Safety />} />
         <Route path="/compliance" element={<Compliance />} />
+        <Route path="/insurance" element={<Insurance />} />
+        <Route path="/workflows" element={<Workflows />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="/executive" element={<Executive />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="*" element={<Navigate to="/" replace />} />

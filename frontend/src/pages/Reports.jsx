@@ -19,6 +19,7 @@ const REPORT_TYPES = [
   { key: 'executive', label: 'Executive summary' },
   { key: 'audit', label: 'Audit-ready' },
   { key: 'health', label: 'Project health' },
+  { key: 'incident', label: 'Per-incident', onDemand: true },
 ];
 
 const TYPE_LABELS = {
@@ -26,6 +27,7 @@ const TYPE_LABELS = {
   executive: 'Executive risk summary',
   audit: 'Audit-ready documentation',
   health: 'Project health report',
+  incident: 'Per-incident report',
 };
 
 const TYPE_HINTS = {
@@ -33,6 +35,7 @@ const TYPE_HINTS = {
   executive: 'How risky the project is, what causes it and what to do next.',
   audit: 'Evidence register and compliance findings for an auditor.',
   health: 'A balanced view of schedule, safety and control health.',
+  incident: 'One incident in detail with its evidence trail and corrective actions. Generated on demand.',
 };
 
 function formatDate(value) {
@@ -295,7 +298,7 @@ export default function Reports() {
     }
   }
 
-  async function generate() {
+  async function generate(typeKey) {
     if (!siteId) {
       setError('Select a site before generating reports.');
       return;
@@ -307,6 +310,7 @@ export default function Reports() {
       const result = await generateProjectReports(siteId, {
         refresh: true,
         generatedBy: 'Reports center',
+        ...(typeKey ? { reportTypes: [typeKey] } : {}),
       });
       setNotice(
         `${result.reports.length} report(s) generated from project risk ${
@@ -389,7 +393,7 @@ export default function Reports() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={generate}
+              onClick={() => generate()}
               disabled={!siteId || busy === 'generate'}
             >
               <Icon name="bolt" size={15} />
@@ -418,6 +422,7 @@ export default function Reports() {
               key={type.key}
               onClick={() => {
                 if (report) openReport(report);
+                else if (type.onDemand) generate(type.key);
               }}
             >
               <div className="report-type-top">

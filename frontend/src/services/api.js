@@ -34,10 +34,12 @@ export const updateSite = (id, payload) => api.put(`/sites/${id}`, payload).then
 export const deleteSite = (id) => api.delete(`/sites/${id}`).then(unwrap);
 
 /* ------------------------------------------------------------- monitoring */
-function uploadRequest(endpoint, field, siteId, file, onProgress) {
+function uploadRequest(endpoint, field, siteId, file, onProgress, options = {}) {
   const form = new FormData();
   form.append('siteId', siteId);
   form.append('annotate', 'true');
+  if (options.zone) form.append('zone', options.zone);
+  if (options.camera) form.append('camera', options.camera);
   form.append(field, file);
   return api
     .post(endpoint, form, {
@@ -49,20 +51,28 @@ function uploadRequest(endpoint, field, siteId, file, onProgress) {
     .then(unwrap);
 }
 
-export function uploadAndAnalyze(siteId, file, onProgress) {
-  return uploadRequest('/monitoring/upload', 'image', siteId, file, onProgress);
+export function uploadAndAnalyze(siteId, file, onProgress, options = {}) {
+  return uploadRequest('/monitoring/upload', 'image', siteId, file, onProgress, options);
 }
 
-export function uploadVideo(siteId, file, onProgress) {
-  return uploadRequest('/monitoring/upload-video', 'video', siteId, file, onProgress);
+export function uploadVideo(siteId, file, onProgress, options = {}) {
+  return uploadRequest('/monitoring/upload-video', 'video', siteId, file, onProgress, options);
+}
+
+/** Push one CCTV/NVR still frame through the same analysis pipeline. */
+export function uploadSnapshot(siteId, file, camera, onProgress, options = {}) {
+  return uploadRequest('/monitoring/snapshot', 'image', siteId, file, onProgress, {
+    ...options,
+    camera,
+  });
 }
 
 /** Route an image or a video to the correct multipart endpoint. */
-export function uploadMedia(siteId, file, onProgress) {
+export function uploadMedia(siteId, file, onProgress, options = {}) {
   const isVideo = String(file?.type || '').startsWith('video/');
   return isVideo
-    ? uploadVideo(siteId, file, onProgress)
-    : uploadAndAnalyze(siteId, file, onProgress);
+    ? uploadVideo(siteId, file, onProgress, options)
+    : uploadAndAnalyze(siteId, file, onProgress, options);
 }
 
 export const getImages = (params = {}) =>
@@ -94,6 +104,14 @@ export const getHazardTrends = (days = 30) =>
   api.get('/dashboard/hazard-trends', { params: { days } }).then(unwrap);
 export const getSiteSummary = (siteId) =>
   api.get('/dashboard/site-summary', { params: { siteId } }).then(unwrap);
+export const getRiskHeatmap = (siteId, days = 90) =>
+  api
+    .get('/dashboard/risk-heatmap', { params: { days, ...(siteId ? { siteId } : {}) } })
+    .then(unwrap);
+export const getZoneRiskMap = (siteId, days = 90) =>
+  api.get('/dashboard/zones', { params: { siteId, days } }).then(unwrap);
+export const getRecommendations = (siteId) =>
+  api.get('/dashboard/recommendations', { params: { siteId } }).then(unwrap);
 
 /* -------------------------------------------------------------- safety */
 export const getWorkers = (siteId) =>
@@ -120,6 +138,21 @@ export const getSafetyTrends = ({
       params: { days, weeks, granularity, ...(siteId ? { siteId } : {}) },
     })
     .then(unwrap);
+
+export const getSafetyBehavior = (siteId, days = 30) =>
+  api.get('/safety/behavior', { params: { siteId, days } }).then(unwrap);
+export const getZoneNames = (siteId) =>
+  api.get('/safety/zones', { params: { siteId } }).then(unwrap);
+
+/* ------------------------------------------------ attendance (Module 8) */
+export const getAttendance = (siteId, params = {}) =>
+  api.get('/safety/attendance', { params: { siteId, ...params } }).then(unwrap);
+export const getAttendanceSummary = (siteId, days = 14) =>
+  api.get('/safety/attendance/summary', { params: { siteId, days } }).then(unwrap);
+export const recordAttendance = (payload) =>
+  api.post('/safety/attendance', payload).then(unwrap);
+export const checkOutAttendance = (id, siteId, payload = {}) =>
+  api.patch(`/safety/attendance/${id}/checkout`, { siteId, ...payload }).then(unwrap);
 
 /* ---------------------------------------------------- compliance & insurance */
 export const getComplianceOverview = (siteId) =>
@@ -183,6 +216,40 @@ export const createIncident = (payload) =>
   api.post('/compliance/incidents', payload).then(unwrap);
 export const updateIncident = (id, payload) =>
   api.patch(`/compliance/incidents/${id}`, payload).then(unwrap);
+
+export const getInspections = (siteId, params = {}) =>
+  api.get('/compliance/inspections', { params: { siteId, ...params } }).then(unwrap);
+export const getInspectionSummary = (siteId) =>
+  api.get('/compliance/inspections/summary', { params: { siteId } }).then(unwrap);
+export const createInspection = (payload) =>
+  api.post('/compliance/inspections', payload).then(unwrap);
+export const updateInspection = (id, payload) =>
+  api.patch(`/compliance/inspections/${id}`, payload).then(unwrap);
+
+/* --------------------------------------- notifications & mitigation (M8) */
+export const getNotificationConfig = () =>
+  api.get('/notifications/config').then(unwrap);
+export const getNotifications = (params = {}) =>
+  api.get('/notifications', { params }).then(unwrap);
+export const getNotificationSummary = (siteId) =>
+  api
+    .get('/notifications/summary', { params: siteId ? { siteId } : {} })
+    .then(unwrap);
+export const sendTestNotification = (siteId) =>
+  api.post('/notifications/test', siteId ? { siteId } : {}).then(unwrap);
+export const retryNotification = (id) =>
+  api.post(`/notifications/${id}/retry`).then(unwrap);
+
+export const getMitigationTasks = (siteId, params = {}) =>
+  api.get('/mitigation/tasks', { params: { siteId, ...params } }).then(unwrap);
+export const getMitigationSummary = (siteId) =>
+  api.get('/mitigation/summary', { params: { siteId } }).then(unwrap);
+export const createMitigationTask = (payload) =>
+  api.post('/mitigation/tasks', payload).then(unwrap);
+export const updateMitigationTask = (id, payload) =>
+  api.patch(`/mitigation/tasks/${id}`, payload).then(unwrap);
+export const syncMitigationTasks = (siteId) =>
+  api.post('/mitigation/sync', { siteId }).then(unwrap);
 
 /* ------------------------------------------------------------- M4 executive */
 export const getExecutiveOverview = (siteId) =>
@@ -268,6 +335,7 @@ export default {
   deleteSite,
   uploadAndAnalyze,
   uploadVideo,
+  uploadSnapshot,
   uploadMedia,
   getImages,
   getImage,
@@ -281,6 +349,9 @@ export default {
   getCategoryDistribution,
   getHazardTrends,
   getSiteSummary,
+  getRiskHeatmap,
+  getZoneRiskMap,
+  getRecommendations,
   getWorkers,
   createWorker,
   getSafetyAssessments,
@@ -289,6 +360,12 @@ export default {
   updateSafetyAlertStatus,
   getSafetyOverview,
   getSafetyTrends,
+  getSafetyBehavior,
+  getZoneNames,
+  getAttendance,
+  getAttendanceSummary,
+  recordAttendance,
+  checkOutAttendance,
   getComplianceOverview,
   runComplianceAssessment,
   getComplianceChecks,
@@ -303,6 +380,20 @@ export default {
   getIncidents,
   createIncident,
   updateIncident,
+  getInspections,
+  getInspectionSummary,
+  createInspection,
+  updateInspection,
+  getNotificationConfig,
+  getNotifications,
+  getNotificationSummary,
+  sendTestNotification,
+  retryNotification,
+  getMitigationTasks,
+  getMitigationSummary,
+  createMitigationTask,
+  updateMitigationTask,
+  syncMitigationTasks,
   downloadComplianceReport,
   getExecutiveOverview,
   getExecutiveTrends,

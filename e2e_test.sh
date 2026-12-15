@@ -228,9 +228,11 @@ m4_run="$(curl -fsS -X POST "$BASE_URL/executive/orchestrate" -H 'Content-Type: 
   || fail "M4 workflow failed"
 [[ "$(json_get "$m4_run" "d['workflow']['status']")" == "Completed" ]] \
   || fail "workflow status is $(json_get "$m4_run" "d['workflow']['status']")"
-[[ "$(json_get "$m4_run" "len(d['workflow']['steps'])")" == "6" ]] || fail "workflow did not record six steps"
+[[ "$(json_get "$m4_run" "len(d['workflow']['steps'])")" == "7" ]] || fail "workflow did not record seven steps"
 [[ "$(json_get "$m4_run" "all(s['status'] == 'Completed' for s in d['workflow']['steps'])")" == "True" ]] \
   || fail "workflow contains a failed step"
+[[ "$(json_get "$m4_run" "any(s['key'] == 'mitigation' for s in d['workflow']['steps'])")" == "True" ]] \
+  || fail "workflow is missing the mitigation step"
 [[ "$(json_get "$m4_run" "len(d['intelligence']['components'])")" == "4" ]] \
   || fail "intelligence did not score all four components"
 [[ "$(json_get "$m4_run" "str(0 <= d['intelligence']['projectRiskScore'] <= 100).lower()")" == "true" ]] \
@@ -240,7 +242,7 @@ m4_run="$(curl -fsS -X POST "$BASE_URL/executive/orchestrate" -H 'Content-Type: 
   || fail "report types are incomplete"
 [[ "$(json_get "$m4_run" "d['intelligence']['forecast']['horizonDays']")" == "7" ]] \
   || fail "forecast horizon is not seven days"
-pass "workflow completed: project risk $(json_get "$m4_run" "d['intelligence']['projectRiskScore']")/100 ($(json_get "$m4_run" "d['intelligence']['projectRiskLevel']")), 4 reports, $(json_get "$m4_run" "d['alerts']['total']") alert condition(s)"
+pass "workflow completed: project risk $(json_get "$m4_run" "d['intelligence']['projectRiskScore']")/100 ($(json_get "$m4_run" "d['intelligence']['projectRiskLevel']")), 4 reports, $(json_get "$m4_run" "d['alerts']['total']") alert condition(s) across 7 steps"
 
 step "15a. Executive dashboard, intelligence history and report PDF"
 exec_overview="$(curl -fsS "$BASE_URL/executive/overview?siteId=$SITE_ID")"
@@ -269,6 +271,28 @@ if [[ -n "$m4_alert_id" ]]; then
 fi
 pass "executive overview, intelligence history and PDF report verified ($(wc -c < "$m4_pdf" | tr -d ' ') bytes)"
 
+step "15b. Module 8 — heatmap, zones, mitigation, notifications and inspections"
+heatmap="$(curl -fsS "$BASE_URL/dashboard/risk-heatmap?siteId=$SITE_ID")"
+[[ "$(json_get "$heatmap" "len(d['inherent']['cells'])")" -ge 1 ]] || fail "risk heatmap has no cells"
+[[ "$(json_get "$heatmap" "len(d['residual']['cells'])")" -ge 1 ]] || fail "residual heatmap has no cells"
+zone_map="$(curl -fsS "$BASE_URL/dashboard/zones?siteId=$SITE_ID")"
+[[ "$(json_get "$zone_map" "len(d['zones'])")" -ge 1 ]] || fail "zone risk map has no zones"
+recs="$(curl -fsS "$BASE_URL/dashboard/recommendations?siteId=$SITE_ID")"
+[[ "$(json_get "$recs" "'recommendations' in d and 'summary' in d")" == "True" ]] || fail "recommendations response is malformed"
+tasks="$(curl -fsS "$BASE_URL/mitigation/tasks?siteId=$SITE_ID")"
+[[ "$(json_get "$tasks" "'items' in d")" == "True" ]] || fail "mitigation task list is malformed"
+mit_summary="$(curl -fsS "$BASE_URL/mitigation/summary?siteId=$SITE_ID")"
+[[ "$(json_get "$mit_summary" "'closureRate' in d and 'byPriority' in d")" == "True" ]] || fail "mitigation summary is malformed"
+notif_config="$(curl -fsS "$BASE_URL/notifications/config")"
+[[ "$(json_get "$notif_config" "len(d['channels'])")" == "4" ]] || fail "notification config is missing channels"
+notif_summary="$(curl -fsS "$BASE_URL/notifications/summary?siteId=$SITE_ID")"
+[[ "$(json_get "$notif_summary" "'sent' in d and 'skipped' in d and 'failed' in d")" == "True" ]] || fail "notification summary is malformed"
+behavior="$(curl -fsS "$BASE_URL/safety/behavior?siteId=$SITE_ID")"
+[[ "$(json_get "$behavior" "'flags' in d and 'byZone' in d")" == "True" ]] || fail "behaviour analytics response is malformed"
+inspection_summary="$(curl -fsS "$BASE_URL/compliance/inspections/summary?siteId=$SITE_ID")"
+[[ "$(json_get "$inspection_summary" "'overdue' in d and 'completed' in d")" == "True" ]] || fail "inspection summary is malformed"
+pass "heatmap, zones, recommendations, mitigation register, notification log, behaviour analytics and inspection register verified"
+
 step "16. Site cascade delete removes safety, M3 and M4 data too"
 if [[ "$KEEP" == "1" ]]; then
   pass "KEEP=1 — site $SITE_ID left in place"
@@ -284,6 +308,10 @@ else
   remaining_documents="$(curl -fsS "$BASE_URL/compliance/documents?siteId=$SITE_ID")"
   remaining_reports="$(curl -fsS "$BASE_URL/reports?siteId=$SITE_ID")"
   remaining_workflows="$(curl -fsS "$BASE_URL/executive/workflows?siteId=$SITE_ID")"
+  remaining_notifications="$(curl -fsS "$BASE_URL/notifications?siteId=$SITE_ID")"
+  remaining_tasks="$(curl -fsS "$BASE_URL/mitigation/tasks?siteId=$SITE_ID")"
+  remaining_attendance="$(curl -fsS "$BASE_URL/safety/attendance?siteId=$SITE_ID")"
+  remaining_inspections="$(curl -fsS "$BASE_URL/compliance/inspections?siteId=$SITE_ID")"
   exec_status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/executive/overview?siteId=$SITE_ID")"
   [[ "$(json_get "$remaining" "d['total']")" == "0" ]] || fail "hazards survived site deletion"
   [[ "$(json_get "$remaining_safety" "d['total']")" == "0" ]] || fail "assessments survived site deletion"
@@ -295,6 +323,10 @@ else
   [[ "$(json_get "$remaining_documents" "len(d)")" == "0" ]] || fail "insurance documents survived site deletion"
   [[ "$(json_get "$remaining_reports" "d['total']")" == "0" ]] || fail "project reports survived site deletion"
   [[ "$(json_get "$remaining_workflows" "d['total']")" == "0" ]] || fail "workflow runs survived site deletion"
+  [[ "$(json_get "$remaining_notifications" "d['total']")" == "0" ]] || fail "notifications survived site deletion"
+  [[ "$(json_get "$remaining_tasks" "len(d['items'])")" == "0" ]] || fail "mitigation tasks survived site deletion"
+  [[ "$(json_get "$remaining_attendance" "d['total']")" == "0" ]] || fail "attendance survived site deletion"
+  [[ "$(json_get "$remaining_inspections" "d['total']")" == "0" ]] || fail "inspections survived site deletion"
   [[ "$exec_status" == "404" ]] || fail "executive overview still resolves after site deletion (HTTP $exec_status)"
   pass "site, images, hazards, safety, M3 and M4 records removed"
 fi

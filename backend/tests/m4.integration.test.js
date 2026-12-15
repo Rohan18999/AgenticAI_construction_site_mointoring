@@ -216,7 +216,7 @@ describe('M4 end-to-end orchestration', () => {
     expect(response.status).toBe(201);
     const { workflow, intelligence, reports, alerts } = response.body;
     expect(workflow.status).toBe('Completed');
-    expect(workflow.steps).toHaveLength(6);
+    expect(workflow.steps).toHaveLength(7);
     expect(workflow.steps.every((step) => step.status === 'Completed')).toBe(true);
     expect(workflow.durationMs).toBeGreaterThanOrEqual(0);
     expect(workflow.requestedBy).toBe('M4 Test Supervisor');

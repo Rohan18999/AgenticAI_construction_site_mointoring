@@ -8,6 +8,7 @@ import {
   getImages,
   getSites,
   uploadMedia,
+  uploadSnapshot,
 } from '../services/api.js';
 import BoundingBoxes from '../components/BoundingBoxes.jsx';
 import VideoPlayer from '../components/VideoPlayer.jsx';
@@ -40,6 +41,9 @@ export default function Monitoring() {
   const [sites, setSites] = useState([]);
   const [siteId, setSiteId] = useState(searchParams.get('siteId') || '');
   const [mediaFilter, setMediaFilter] = useState('');
+  const [zone, setZone] = useState('');
+  const [sourceMode, setSourceMode] = useState('upload');
+  const [camera, setCamera] = useState('');
   const [images, setImages] = useState([]);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +54,12 @@ export default function Monitoring() {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef(null);
+
+  const activeSite = useMemo(
+    () => sites.find((site) => site._id === siteId) || null,
+    [sites, siteId],
+  );
+  const zoneOptions = activeSite?.zones?.map((item) => item.name) || [];
 
   useEffect(() => {
     let active = true;
@@ -144,17 +154,31 @@ export default function Monitoring() {
       setError('Select a construction site before uploading.');
       return;
     }
+    const isVideo = String(file.type).startsWith('video/');
+    if (sourceMode === 'cctv' && isVideo) {
+      setError('A CCTV snapshot must be a still image. Upload video through the manual upload mode.');
+      return;
+    }
+    if (sourceMode === 'cctv' && !camera.trim()) {
+      setError('Enter the camera name for a CCTV snapshot.');
+      return;
+    }
     setUploading(true);
     setProgress(0);
     setError('');
     setStatusText(
-      String(file.type).startsWith('video/')
-        ? 'Uploading and sampling video frames…'
-        : 'Uploading image…',
+      sourceMode === 'cctv'
+        ? `Ingesting snapshot from ${camera}…`
+        : isVideo
+          ? 'Uploading and sampling video frames…'
+          : 'Uploading image…',
     );
     try {
+      const options = zone ? { zone } : {};
       const result = normaliseMedia(
-        await uploadMedia(siteId, file, (value) => setProgress(value)),
+        sourceMode === 'cctv'
+          ? await uploadSnapshot(siteId, file, camera.trim(), (value) => setProgress(value), options)
+          : await uploadMedia(siteId, file, (value) => setProgress(value), options),
       );
       setAnalysis(result);
       setStatusText(
@@ -162,7 +186,9 @@ export default function Monitoring() {
           ? 'Duplicate upload — existing analysis reused.'
           : result.mediaType === 'video'
             ? 'Video analysis complete.'
-            : 'Analysis complete.',
+            : sourceMode === 'cctv'
+              ? 'Snapshot analysed and stored against the camera zone.'
+              : 'Analysis complete.',
       );
       await loadImages(siteId, mediaFilter);
     } catch (err) {
@@ -251,6 +277,49 @@ export default function Monitoring() {
               ))}
             </select>
           </label>
+          <label className="field-inline">
+            <span>Zone</span>
+            <select
+              className="select"
+              value={zone}
+              onChange={(event) => setZone(event.target.value)}
+              disabled={uploading}
+              aria-label="Select site zone"
+            >
+              <option value="">Site-wide</option>
+              {zoneOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-inline">
+            <span>Source</span>
+            <select
+              className="select"
+              value={sourceMode}
+              onChange={(event) => setSourceMode(event.target.value)}
+              disabled={uploading}
+              aria-label="Choose media source"
+            >
+              <option value="upload">Manual upload</option>
+              <option value="cctv">CCTV snapshot</option>
+            </select>
+          </label>
+          {sourceMode === 'cctv' ? (
+            <label className="field-inline">
+              <span>Camera</span>
+              <input
+                className="input"
+                value={camera}
+                onChange={(event) => setCamera(event.target.value)}
+                placeholder="e.g. Gate 2 PTZ"
+                maxLength={120}
+                disabled={uploading}
+              />
+            </label>
+          ) : null}
           <div className="upload-hint">
             <Icon name="video" size={15} /> Images up to 10 MB · videos up to 120 MB
           </div>

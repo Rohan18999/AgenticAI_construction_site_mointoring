@@ -8,12 +8,14 @@ import { M4_ORCHESTRATION_VERSION } from '../config/m4Rules.js';
 import { runAssessment } from './compliance.js';
 import { collectIntelligenceEvidence, runIntelligenceForSite } from './intelligence.js';
 import { generateReportsForSite } from './reporting.js';
+import { syncMitigationTasks } from './mitigation.js';
 
 const STEP_DEFINITIONS = [
   { key: 'collect', label: 'Collect M1–M3 evidence' },
   { key: 'compliance', label: 'Run Compliance + Insurance Agents' },
   { key: 'intelligence', label: 'Run Construction Risk Intelligence Engine' },
   { key: 'alerts', label: 'Refresh executive alerts' },
+  { key: 'mitigation', label: 'Sync risk mitigation tasks' },
   { key: 'reports', label: 'Generate project reports' },
   { key: 'publish', label: 'Publish dashboard result' },
 ];
@@ -196,6 +198,16 @@ export async function runProjectWorkflow(siteId, options = {}) {
     }));
     if (!alerts.ok) failedSteps += 1;
 
+    const mitigation = await runStep(workflow, 'mitigation', async () => {
+      const result = await syncMitigationTasks(siteId, intelligence, { now, site });
+      return {
+        detail: `${result.created} task(s) created, ${result.updated} refreshed; ${
+          result.tasks.filter((task) => !['Closed', 'Cancelled'].includes(task.status)).length
+        } task(s) open.`,
+      };
+    });
+    if (!mitigation.ok) failedSteps += 1;
+
     const reports = await runStep(workflow, 'reports', async () => {
       if (options.generateReports === false) {
         return { detail: 'Report generation skipped for this run.' };
@@ -220,6 +232,10 @@ export async function runProjectWorkflow(siteId, options = {}) {
     if (!publish.ok) failedSteps += 1;
   } else {
     await markStep(workflow, 'alerts', {
+      status: 'Skipped',
+      detail: 'Skipped because the intelligence step failed.',
+    });
+    await markStep(workflow, 'mitigation', {
       status: 'Skipped',
       detail: 'Skipped because the intelligence step failed.',
     });

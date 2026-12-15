@@ -1,6 +1,9 @@
 import mongoose from 'mongoose';
 import ExecutiveAlert from '../models/ExecutiveAlert.js';
+import Site from '../models/Site.js';
 import { RISK_SEVERITY_RANK } from '../config/m4Rules.js';
+import logger from '../utils/logger.js';
+import { notifyExecutiveAlerts } from './notifications.js';
 
 function highestSeverity(values, fallback = 'Medium') {
   return values.reduce(
@@ -206,12 +209,13 @@ export async function refreshExecutiveAlerts(siteId, intelligence, options = {})
   let created = 0;
   let updated = 0;
   let reopened = 0;
+  const createdAlerts = [];
 
   for (const entry of drafts) {
     const dedupeKey = `${siteId}:${entry.key}`;
     const existing = await ExecutiveAlert.findOne({ dedupeKey });
     if (!existing) {
-      await ExecutiveAlert.create({
+      const alert = await ExecutiveAlert.create({
         siteId,
         intelligenceId: intelligence._id,
         dedupeKey,
@@ -229,6 +233,7 @@ export async function refreshExecutiveAlerts(siteId, intelligence, options = {})
         autoResolve: true,
         evidence: entry.evidence || [],
       });
+      createdAlerts.push(alert);
       created += 1;
       continue;
     }
@@ -274,6 +279,20 @@ export async function refreshExecutiveAlerts(siteId, intelligence, options = {})
       },
     },
   );
+
+  // Module 8: notify the site about alerts that were just created. A transport
+  // problem must never fail the intelligence refresh that produced them.
+  if (createdAlerts.length) {
+    try {
+      const site = await Site.findById(siteId);
+      if (site) await notifyExecutiveAlerts(site, createdAlerts);
+    } catch (error) {
+      logger.warn('Executive alert notification dispatch failed', {
+        siteId: String(siteId),
+        error: error.message,
+      });
+    }
+  }
 
   return {
     created,

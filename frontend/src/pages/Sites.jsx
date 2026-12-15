@@ -4,7 +4,23 @@ import { createSite, deleteSite, getSites, updateSite, errorMessage } from '../s
 import { ErrorBlock, EmptyBlock, LoadingBlock, PageHeader } from '../components/Feedback.jsx';
 import Icon from '../components/Icon.jsx';
 
-const EMPTY_FORM = { name: '', location: '', description: '', status: 'Active' };
+const EMPTY_FORM = {
+  name: '',
+  location: '',
+  description: '',
+  status: 'Active',
+  startDate: '',
+  zones: '',
+  contactName: '',
+  contactRole: 'Supervisor',
+  contactEmail: '',
+  contactPhone: '',
+  contactChannels: ['email'],
+  contactMinSeverity: 'High',
+};
+
+const CHANNEL_OPTIONS = ['email', 'sms'];
+const CONTACT_ROLES = ['Manager', 'Supervisor', 'Safety Officer', 'Insurer', 'Other'];
 
 export default function Sites() {
   const [sites, setSites] = useState([]);
@@ -46,11 +62,36 @@ export default function Sites() {
     setError('');
     setNotice('');
     try {
+      const payload = {
+        name: form.name,
+        location: form.location,
+        description: form.description,
+        status: form.status,
+        startDate: form.startDate || null,
+        zones: form.zones
+          .split(',')
+          .map((zone) => zone.trim())
+          .filter(Boolean)
+          .map((name) => ({ name })),
+        notificationContacts:
+          form.contactName.trim() || form.contactEmail.trim() || form.contactPhone.trim()
+            ? [
+                {
+                  name: form.contactName,
+                  role: form.contactRole,
+                  email: form.contactEmail,
+                  phone: form.contactPhone,
+                  channels: form.contactChannels,
+                  minSeverity: form.contactMinSeverity,
+                },
+              ]
+            : [],
+      };
       if (editingId) {
-        await updateSite(editingId, form);
+        await updateSite(editingId, payload);
         setNotice(`Updated ${form.name}.`);
       } else {
-        await createSite(form);
+        await createSite(payload);
         setNotice(`Created ${form.name}.`);
       }
       setForm(EMPTY_FORM);
@@ -64,14 +105,32 @@ export default function Sites() {
   }
 
   function startEdit(site) {
+    const contact = (site.notificationContacts || [])[0] || {};
     setEditingId(site._id);
     setForm({
       name: site.name || '',
       location: site.location || '',
       description: site.description || '',
       status: site.status || 'Active',
+      startDate: site.startDate ? String(site.startDate).slice(0, 10) : '',
+      zones: (site.zones || []).map((zone) => zone.name).join(', '),
+      contactName: contact.name || '',
+      contactRole: contact.role || 'Supervisor',
+      contactEmail: contact.email || '',
+      contactPhone: contact.phone || '',
+      contactChannels: contact.channels?.length ? contact.channels : ['email'],
+      contactMinSeverity: contact.minSeverity || 'High',
     });
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function toggleChannel(channel) {
+    setForm((prev) => ({
+      ...prev,
+      contactChannels: prev.contactChannels.includes(channel)
+        ? prev.contactChannels.filter((item) => item !== channel)
+        : [...prev.contactChannels, channel],
+    }));
   }
 
   function resetForm() {
@@ -153,6 +212,87 @@ export default function Sites() {
                 <option>Archived</option>
               </select>
             </label>
+            <label>
+              <span>Project start date</span>
+              <input name="startDate" type="date" value={form.startDate} onChange={change} />
+            </label>
+          </div>
+          <div className="site-form-row">
+            <label className="span-2">
+              <span>Zones (comma separated)</span>
+              <input
+                name="zones"
+                value={form.zones}
+                onChange={change}
+                placeholder="e.g. Excavation north, Tower crane, Material yard"
+                maxLength={600}
+              />
+            </label>
+          </div>
+          <div className="site-form-row contact-row">
+            <label>
+              <span>Notification contact</span>
+              <input
+                name="contactName"
+                value={form.contactName}
+                onChange={change}
+                placeholder="Site safety officer"
+                maxLength={120}
+              />
+            </label>
+            <label>
+              <span>Role</span>
+              <select name="contactRole" value={form.contactRole} onChange={change}>
+                {CONTACT_ROLES.map((role) => (
+                  <option key={role}>{role}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Email</span>
+              <input
+                name="contactEmail"
+                type="email"
+                value={form.contactEmail}
+                onChange={change}
+                placeholder="safety@example.com"
+                maxLength={200}
+              />
+            </label>
+            <label>
+              <span>Phone</span>
+              <input
+                name="contactPhone"
+                value={form.contactPhone}
+                onChange={change}
+                placeholder="+1 555 0100"
+                maxLength={40}
+              />
+            </label>
+            <label>
+              <span>Minimum severity</span>
+              <select name="contactMinSeverity" value={form.contactMinSeverity} onChange={change}>
+                <option>Low</option>
+                <option>Medium</option>
+                <option>High</option>
+                <option>Critical</option>
+              </select>
+            </label>
+            <div className="field">
+              <span>Channels</span>
+              <div className="checkbox-row">
+                {CHANNEL_OPTIONS.map((channel) => (
+                  <label key={channel} className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={form.contactChannels.includes(channel)}
+                      onChange={() => toggleChannel(channel)}
+                    />
+                    <span>{channel.toUpperCase()}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="site-form-description">
             <label>
@@ -205,6 +345,28 @@ export default function Sites() {
                 </span>
               </div>
               {site.description ? <p className="site-description">{site.description}</p> : null}
+              <div className="site-meta-line muted small">
+                {site.startDate ? (
+                  <span>Started {new Date(site.startDate).toLocaleDateString()}</span>
+                ) : (
+                  <span>Start date not recorded</span>
+                )}
+                {site.zones?.length ? <span>{site.zones.length} zone(s)</span> : null}
+                {site.notificationContacts?.length ? (
+                  <span>{site.notificationContacts.length} notification contact(s)</span>
+                ) : (
+                  <span>No notification contact</span>
+                )}
+              </div>
+              {site.zones?.length ? (
+                <div className="tag-row">
+                  {site.zones.map((zone) => (
+                    <span key={zone.name} className="tag">
+                      {zone.name}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <div className="site-metrics">
                 <div>
                   <strong>{site.imageCount || 0}</strong>

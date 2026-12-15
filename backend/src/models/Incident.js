@@ -32,6 +32,9 @@ const incidentSchema = new mongoose.Schema(
       index: true,
     },
     reportedBy: { type: String, default: '', trim: true, maxlength: 120 },
+    zone: { type: String, trim: true, maxlength: 120, default: 'Site-wide', index: true },
+    /** Escalation level dispatched for this incident (Module 8). */
+    escalationLevel: { type: Number, default: 0, min: 0, max: 5 },
     closedAt: { type: Date, default: null },
     closedBy: { type: String, default: '' },
   },

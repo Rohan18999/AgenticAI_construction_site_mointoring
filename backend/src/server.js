@@ -9,6 +9,11 @@ import ExecutiveAlert from './models/ExecutiveAlert.js';
 import WorkflowRun from './models/WorkflowRun.js';
 import ProjectIntelligence from './models/ProjectIntelligence.js';
 import ProjectReport from './models/ProjectReport.js';
+import Notification from './models/Notification.js';
+import MitigationTask from './models/MitigationTask.js';
+import Attendance from './models/Attendance.js';
+import Inspection from './models/Inspection.js';
+import { startScheduler } from './services/scheduler.js';
 
 async function main() {
   await ensureDirs();
@@ -28,6 +33,10 @@ async function main() {
     WorkflowRun.syncIndexes(),
     ProjectIntelligence.syncIndexes(),
     ProjectReport.syncIndexes(),
+    Notification.syncIndexes(),
+    MitigationTask.syncIndexes(),
+    Attendance.syncIndexes(),
+    Inspection.syncIndexes(),
   ]);
 
   const app = createApp();
@@ -37,6 +46,8 @@ async function main() {
       aiService: config.aiServiceUrl,
       uploads: config.upload.dir,
     });
+    const scheduler = startScheduler();
+    logger.info('Scheduler state', scheduler);
   });
 
   const shutdown = async (signal) => {

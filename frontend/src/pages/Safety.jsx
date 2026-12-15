@@ -14,14 +14,19 @@ import {
 } from 'recharts';
 import {
   assignAssessmentWorker,
+  checkOutAttendance,
   createWorker,
   errorMessage,
+  getAttendance,
+  getAttendanceSummary,
   getSafetyAlerts,
   getSafetyAssessments,
+  getSafetyBehavior,
   getSafetyOverview,
   getSafetyTrends,
   getSites,
   getWorkers,
+  recordAttendance,
   updateSafetyAlertStatus,
 } from '../services/api.js';
 import StatCard from '../components/StatCard.jsx';
@@ -56,6 +61,10 @@ export default function Safety() {
   const [alerts, setAlerts] = useState([]);
   const [alertSeverity, setAlertSeverity] = useState('');
   const [workers, setWorkers] = useState([]);
+  const [behavior, setBehavior] = useState(null);
+  const [attendance, setAttendance] = useState(null);
+  const [attendanceRows, setAttendanceRows] = useState([]);
+  const [attendanceForm, setAttendanceForm] = useState({ workerId: '', zone: '', note: '' });
   const [workerForm, setWorkerForm] = useState({ code: '', name: '' });
   const [drafts, setDrafts] = useState({});
   const [loading, setLoading] = useState(true);
@@ -68,7 +77,7 @@ export default function Safety() {
       setLoading(true);
       setError('');
       try {
-        const [siteList, safetyOverview, safetyTrends, assessmentData, alertData, workerData] =
+        const [siteList, safetyOverview, safetyTrends, assessmentData, alertData, workerData, behaviorData, attendanceData, attendanceList] =
           await Promise.all([
             getSites(),
             getSafetyOverview(selectedSite),
@@ -87,6 +96,9 @@ export default function Safety() {
               ...(severity ? { severity } : {}),
             }),
             getWorkers(selectedSite),
+            getSafetyBehavior(selectedSite || undefined),
+            selectedSite ? getAttendanceSummary(selectedSite) : Promise.resolve(null),
+            selectedSite ? getAttendance(selectedSite, { limit: 25 }) : Promise.resolve(null),
           ]);
         setSites(siteList);
         setOverview(safetyOverview);
@@ -94,6 +106,9 @@ export default function Safety() {
         setAssessments(assessmentData.items || []);
         setAlerts(alertData.items || []);
         setWorkers(workerData);
+        setBehavior(behaviorData);
+        setAttendance(attendanceData);
+        setAttendanceRows(attendanceList?.items || []);
         setDrafts((prev) => {
           const next = { ...prev };
           (assessmentData.items || []).forEach((assessment) => {
@@ -194,6 +209,52 @@ export default function Safety() {
     }
   }
 
+  async function checkIn(event) {
+    event.preventDefault();
+    if (!siteId) {
+      setError('Select a site before recording attendance.');
+      return;
+    }
+    if (!attendanceForm.workerId) {
+      setError('Choose a worker to check in.');
+      return;
+    }
+    setBusy('attendance');
+    setError('');
+    setNotice('');
+    try {
+      await recordAttendance({
+        siteId,
+        workerId: attendanceForm.workerId,
+        zone: attendanceForm.zone || 'Site-wide',
+        note: attendanceForm.note,
+        recordedBy: 'Supervisor',
+      });
+      setAttendanceForm({ workerId: '', zone: '', note: '' });
+      setNotice('Attendance recorded.');
+      await load(siteId, granularity, alertSeverity);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function checkOut(row) {
+    setBusy(`attendance-${row._id}`);
+    setError('');
+    setNotice('');
+    try {
+      await checkOutAttendance(row._id, siteId, { recordedBy: 'Supervisor' });
+      setNotice('Worker checked out.');
+      await load(siteId, granularity, alertSeverity);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
   if (loading) return <LoadingBlock label="Loading safety intelligence…" />;
 
   const attention = workers.filter((worker) => worker.safetyHistory?.attention);
@@ -259,6 +320,155 @@ export default function Safety() {
           hint="Unresolved safety alerts"
           tone="critical"
         />
+      </section>
+
+      <section className="panel-grid two">
+        <div className="panel">
+          <div className="panel-heading">
+            <h3 className="panel-title">Worker attendance</h3>
+            {attendance ? (
+              <span className="panel-count">{attendance.date}</span>
+            ) : (
+              <span className="panel-count">Select a site</span>
+            )}
+          </div>
+          {!siteId ? (
+            <p className="muted">Select a site to record and review attendance.</p>
+          ) : (
+            <>
+              <div className="summary-stats">
+                <div>
+                  <strong>{attendance?.presentToday ?? 0}</strong>
+                  <span>present today</span>
+                </div>
+                <div>
+                  <strong>{attendance?.attendanceRate == null ? '–' : `${attendance.attendanceRate}%`}</strong>
+                  <span>of active workers</span>
+                </div>
+                <div>
+                  <strong>{attendance?.checkedInNow ?? 0}</strong>
+                  <span>on site now</span>
+                </div>
+                <div>
+                  <strong>{attendance?.hoursToday ?? 0}</strong>
+                  <span>hours logged</span>
+                </div>
+              </div>
+              <form className="attendance-form" onSubmit={checkIn}>
+                <label className="field-inline">
+                  <span>Worker</span>
+                  <select
+                    className="select"
+                    value={attendanceForm.workerId}
+                    onChange={(event) =>
+                      setAttendanceForm({ ...attendanceForm, workerId: event.target.value })
+                    }
+                  >
+                    <option value="">Choose a worker…</option>
+                    {workers.map((worker) => (
+                      <option key={worker._id} value={worker._id}>
+                        {worker.name || worker.code}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field-inline">
+                  <span>Zone</span>
+                  <select
+                    className="select"
+                    value={attendanceForm.zone}
+                    onChange={(event) =>
+                      setAttendanceForm({ ...attendanceForm, zone: event.target.value })
+                    }
+                  >
+                    <option value="">Site-wide</option>
+                    {(sites.find((site) => site._id === siteId)?.zones || []).map((zone) => (
+                      <option key={zone.name} value={zone.name}>
+                        {zone.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={busy === 'attendance'}>
+                  Check in
+                </button>
+              </form>
+              {attendanceRows.length ? (
+                <ul className="attendance-list">
+                  {attendanceRows.slice(0, 6).map((row) => (
+                    <li key={row._id}>
+                      <span>
+                        <strong>{row.workerId?.name || row.workerName || row.workerCode || 'Worker'}</strong>
+                        <span className="muted small block">
+                          {row.shiftDate} · {row.zone || 'Site-wide'} · {row.status}
+                          {row.hours ? ` · ${row.hours}h` : ''}
+                        </span>
+                      </span>
+                      {row.status === 'Checked In' ? (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-ghost"
+                          onClick={() => checkOut(row)}
+                          disabled={busy === `attendance-${row._id}`}
+                        >
+                          Check out
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small">No attendance has been recorded for this site yet.</p>
+              )}
+              <p className="muted small">
+                Attendance is recorded by a person or an access-control export. It is never inferred
+                from a detection.
+              </p>
+            </>
+          )}
+        </div>
+
+        <div className="panel">
+          <div className="panel-heading">
+            <h3 className="panel-title">Unsafe worker behaviour</h3>
+            <span className="panel-count">
+              {behavior?.unsafeBehaviorRate == null ? '–' : `${behavior.unsafeBehaviorRate}%`}
+            </span>
+          </div>
+          {behavior?.flags?.length ? (
+            <ul className="behavior-list">
+              {behavior.flags.map((flag) => (
+                <li key={flag.key}>
+                  <RiskBadge level={flag.severity} />
+                  <div>
+                    <strong>{flag.label}</strong>
+                    <span className="muted small block">
+                      {flag.count} observation(s)
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No unsafe-behaviour flag was raised in the last 30 days.</p>
+          )}
+          {behavior?.byZone?.length ? (
+            <>
+              <h4 className="mini-heading">Flags by zone</h4>
+              <div className="tag-row">
+                {behavior.byZone.map((zone) => (
+                  <span key={zone.zone} className="tag">
+                    {zone.zone} · {zone.count}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : null}
+          <p className="muted small">
+            Flags come from the same evidence as the PPE assessment: explicit missing items, multiple
+            simultaneous failures, unverifiable items and approximate machinery proximity.
+          </p>
+        </div>
       </section>
 
       <p className="panel-note">

@@ -17,6 +17,9 @@ const safetyAlertSchema = new mongoose.Schema(
     },
     title: { type: String, required: true },
     message: { type: String, required: true },
+    /** Agent-provided corrective action shown with the alert. */
+    recommendation: { type: String, default: '', maxlength: 600 },
+    zone: { type: String, trim: true, maxlength: 120, default: 'Site-wide', index: true },
     status: {
       type: String,
       enum: ['Open', 'Acknowledged', 'Resolved'],
@@ -33,6 +36,9 @@ const safetyAlertSchema = new mongoose.Schema(
     acknowledgedBy: { type: String, default: '' },
     resolvedAt: { type: Date, default: null },
     resolvedBy: { type: String, default: '' },
+    /** Module 8 escalation bookkeeping. */
+    escalationLevel: { type: Number, default: 0, min: 0, max: 5 },
+    escalatedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

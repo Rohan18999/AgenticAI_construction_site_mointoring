@@ -69,9 +69,22 @@ export const REPORT_TYPES = [
     description:
       'Component health, recurring patterns, forecast, agent performance and data quality for the whole project.',
   },
+  {
+    key: 'incident',
+    label: 'Per-Incident Report',
+    short: 'Incident',
+    description:
+      'One incident in detail: what was recorded, its severity and zone, the evidence trail and the corrective actions. Generated on request per incident.',
+    onDemand: true,
+  },
 ];
 
 export const REPORT_TYPE_KEYS = REPORT_TYPES.map((item) => item.key);
+
+/** Report types generated automatically by the workflow. */
+export const DEFAULT_REPORT_TYPE_KEYS = REPORT_TYPES.filter((item) => !item.onDemand).map(
+  (item) => item.key,
+);
 
 export const RECOMMENDATION_PRIORITIES = ['P1', 'P2', 'P3'];
 
@@ -92,7 +105,7 @@ export function reportTypeLabel(key) {
 }
 
 export function reportTypeKeys(value) {
-  if (!value) return [...REPORT_TYPE_KEYS];
+  if (!value) return [...DEFAULT_REPORT_TYPE_KEYS];
   const values = Array.isArray(value) ? value : [value];
   return [...new Set(values.map((item) => String(item).trim()).filter((item) =>
     REPORT_TYPE_KEYS.includes(item),
@@ -121,6 +134,7 @@ export default {
   HAZARD_POINTS,
   REPORT_TYPES,
   REPORT_TYPE_KEYS,
+  DEFAULT_REPORT_TYPE_KEYS,
   RECOMMENDATION_PRIORITIES,
   projectRiskBand,
   projectRiskTone,

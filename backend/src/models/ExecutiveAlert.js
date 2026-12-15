@@ -67,6 +67,9 @@ const executiveAlertSchema = new mongoose.Schema(
     /** System-generated alerts are auto-resolved when the condition clears. */
     autoResolve: { type: Boolean, default: true },
     evidence: { type: [evidenceSchema], default: [] },
+    /** Module 8 escalation bookkeeping. */
+    escalationLevel: { type: Number, default: 0, min: 0, max: 5 },
+    escalatedAt: { type: Date, default: null },
   },
   { timestamps: true, collection: 'executive_alerts' },
 );

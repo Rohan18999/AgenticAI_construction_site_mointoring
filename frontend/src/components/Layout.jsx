@@ -20,6 +20,14 @@ const GROUPS = [
     links: [
       { to: '/safety', label: 'Safety intelligence', icon: 'shield' },
       { to: '/compliance', label: 'Compliance & insurance', icon: 'clipboard' },
+      { to: '/insurance', label: 'Insurance analytics', icon: 'layers' },
+    ],
+  },
+  {
+    label: 'Actions & alerts',
+    links: [
+      { to: '/workflows', label: 'Mitigation register', icon: 'check' },
+      { to: '/notifications', label: 'Notifications', icon: 'bolt' },
     ],
   },
   {
@@ -38,6 +46,9 @@ const TITLES = {
   '/hazards': 'Hazard register',
   '/safety': 'Safety intelligence',
   '/compliance': 'Compliance & insurance',
+  '/insurance': 'Insurance analytics',
+  '/workflows': 'Mitigation register',
+  '/notifications': 'Notifications',
   '/executive': 'Executive command center',
   '/reports': 'Report center',
 };

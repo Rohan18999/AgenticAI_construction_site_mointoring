@@ -422,6 +422,32 @@ export const COMPLIANCE_RULES = [
     evidenceNeeded: `Analysed media from the last ${MONITORING_FRESHNESS_DAYS} days.`,
     weight: 2,
     evaluate(context) {
+      // A completed inspection is direct statutory evidence; analysed media is
+      // the fallback when the register has no completed inspection.
+      if (context.lastInspectionAt) {
+        const inspectionAge = daysBetween(context.lastInspectionAt, context.now);
+        if (inspectionAge != null && inspectionAge <= MONITORING_FRESHNESS_DAYS) {
+          return {
+            status: 'Compliant',
+            evidenceBasis: 'record',
+            evidence: [
+              {
+                type: 'inspection',
+                refId: '',
+                label: context.lastInspection?.title || 'Completed site inspection',
+                detail: `Inspector: ${
+                  context.lastInspection?.inspector || 'not recorded'
+                }; completed ${new Date(context.lastInspectionAt).toISOString().slice(0, 10)}`,
+                occurredAt: context.lastInspectionAt,
+                path: '/compliance',
+              },
+            ],
+            finding: `A completed site inspection is on record ${inspectionAge} day(s) ago, inside the ${MONITORING_FRESHNESS_DAYS}-day inspection window.`,
+            violation: '',
+            recommendation: '',
+          };
+        }
+      }
       if (!context.lastMediaAt) {
         return {
           status: 'Pending',

@@ -1,4 +1,4 @@
-# Deployment — Milestone 4
+# Deployment — Milestones 1–4 and Module 8
 
 The platform is three processes and one managed database:
 
@@ -70,8 +70,22 @@ Backend (`backend/.env` in development, real environment variables in production
 | `UPLOAD_RATE_MAX` / `UPLOAD_RATE_WINDOW_MS` | Upload budget per client window |
 | `WORKFLOW_RATE_MAX` / `WORKFLOW_RATE_WINDOW_MS` | Manual orchestration budget |
 | `M4_AUTO_ORCHESTRATE` | `true` to run the workflow after a successful new upload; `false` to require manual runs |
+| `M4_AUTO_ORCHESTRATE_INTERVAL_MIN` | Minutes between scheduled workflows for active sites; `0` disables the timer (default) |
+| `NOTIFICATIONS_ENABLED` | `true` to record dispatches (including `Skipped` for unconfigured channels); `false` disables notification dispatch and the escalation sweep |
+| `APP_BASE_URL` | Public app URL used to build evidence links inside notification messages |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_REPLY_TO`, `NOTIFY_EMAIL_TO` | Optional email transport and workspace fallback recipient |
+| `SMS_PROVIDER_URL`, `SMS_PROVIDER_TOKEN`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `SMS_FROM`, `NOTIFY_SMS_TO` | Optional Twilio-compatible SMS transport and fallback recipient |
+| `SLACK_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL` | Optional Slack and Microsoft Teams incoming webhooks |
+| `ALERT_ESCALATION_MINUTES` | Minutes before an unacknowledged High/Critical alert escalates (default `30`; `0` disables); a site can override with `escalationMinutes` |
+| `NOTIFY_TIMEOUT_MS` | Timeout for outbound webhook/SMS notification requests (default `10000`) |
 | `UPLOAD_DIR` | A persistent, writable volume (default `../uploads`) |
 | `MAX_UPLOAD_MB` / `MAX_VIDEO_MB` / `MAX_INSURANCE_MB` | Match the proxy body limit |
+
+All notification channel variables are optional. Leave them empty and the platform records each
+attempt as `Skipped` with the reason; it never reports an unconfigured channel as delivered. If
+outbound email or chat notifications are required, allow egress from the Node process to the SMTP
+host, SMS provider, and Slack/Teams webhook endpoints. Secrets such as `SMTP_PASS`,
+`TWILIO_AUTH_TOKEN`, and webhook URLs belong in the platform secret store.
 
 AI service: see `ai-service/.env.example`. `MONGODB_URI` is not needed there — the AI service is
 stateless.
@@ -134,16 +148,21 @@ component is degraded, with the individual checks and counts so a failing depend
 
 1. Start MongoDB and confirm the database name in `MONGODB_URI`.
 2. Start the AI service and confirm `/health` reports both checkpoints loaded.
-3. Start the backend. On boot it syncs the M4 unique indexes (`ExecutiveAlert.dedupeKey`,
-   `WorkflowRun.idempotencyKey`) and the policy/document indexes.
+3. Start the backend. On boot it syncs the unique indexes (`ExecutiveAlert.dedupeKey`,
+   `WorkflowRun.idempotencyKey`, `Notification.dedupeKey`, `MitigationTask {siteId, key}`),
+   the attendance/inspection lookup indexes, and the policy/document indexes, and starts the
+   background scheduler (maintenance every 5 minutes; optional orchestration timer).
 4. Open the app, create a site and upload one image or video.
 5. Confirm the upload response is `Analyzed` and, if auto-orchestration is on, a workflow appears
    on `/executive`.
 6. Run `POST /api/executive/orchestrate` with the site ID. Confirm:
-   - six workflow steps reach `Completed`,
+   - seven workflow steps, including `mitigation`, reach `Completed`,
    - the executive overview returns a score, agents, alerts and four reports,
    - `GET /api/reports/:id/pdf` returns a PDF.
-7. Delete the test site and confirm the M4 collections cascade-delete.
+7. Optionally open `/notifications` and send a test notification. With no transport configured,
+   every channel row must read `Skipped` (never `Sent`). Check `/workflows` for the synced
+   mitigation tasks.
+8. Delete the test site and confirm the M1–M4 and Module 8 collections cascade-delete.
 
 The scripted `e2e_test.sh` performs this sequence against running services.
 
@@ -160,8 +179,18 @@ The scripted `e2e_test.sh` performs this sequence against running services.
 - **Retries.** `POST /api/executive/workflows/:id/retry` starts a fresh audited run.
 - **No orphaned derived records.** A failed ingestion pipeline deletes its own partial safety and
   hazard writes before marking the media `Failed`.
-- **Cascade delete.** Deleting a site removes M1–M4 collections, including intelligence,
-  reports, alerts and workflow runs.
+- **Cascade delete.** Deleting a site removes M1–M4 and Module 8 collections, including
+  intelligence, reports, alerts, workflow runs, notifications, mitigation tasks, attendance,
+  and inspections.
+- **Scheduled maintenance.** While the Node process is running, a 5-minute maintenance sweep
+  escalates unacknowledged High/Critical alerts, marks overdue inspections, and refreshes overdue
+  mitigation tasks. Each job is isolated; failures are logged and do not block the others.
+  The optional orchestration timer (`M4_AUTO_ORCHESTRATE_INTERVAL_MIN`) is off by default and is
+  disabled when `NODE_ENV=test`.
+- **Honest notification audit.** Dispatch writes a `Notification` row per eligible channel and
+  recipient. Unconfigured transports are `Skipped`; failed sends are `Failed` and can be retried
+  after configuration is fixed. Dedupe keys prevent duplicate sends for the same event, channel,
+  recipient, and escalation level.
 - **Graceful shutdown.** `SIGINT`/`SIGTERM` stop the HTTP server and disconnect Mongoose.
 - **Mongo indexes.** Keep `syncIndexes()` enabled at startup, or run it as a deploy step, so
   unique constraints exist before traffic arrives.
@@ -203,7 +232,12 @@ Track at least:
 - upload failure rate and AI-service error codes,
 - MongoDB connection state, slow queries and storage growth,
 - open executive alerts and their age,
-- `dataCompleteness` trend — a persistent drop means evidence collection is broken.
+- `dataCompleteness` trend — a persistent drop means evidence collection is broken,
+- notification status counts from `/api/notifications/summary`: a growing `Failed` count means a
+  transport is misconfigured or unreachable; a large `Skipped` count is expected when channels
+  are intentionally not configured,
+- unacknowledged High/Critical alerts that have not escalated (`escalatedAt` null past the
+  window), and overdue inspections or mitigation tasks from their summary endpoints.
 
 Structured logs are JSON. Never log uploaded file contents, extracted policy text or credentials.
 Alert on a sustained `degraded` health status, a rise in `Failed` workflows, or a missing recent
@@ -216,8 +250,9 @@ intelligence run for an active site.
 - Back up MongoDB (Atlas continuous backups or scheduled snapshots). The database is the source
   of truth for every finding, report and workflow.
 - Back up `UPLOAD_DIR` if original/annotated media and source policy PDFs must be retained.
-- Define retention for media, intelligence snapshots, reports and workflow runs. Reports and
-  intelligence rows are small compared with media; media is usually the storage driver.
+- Define retention for media, intelligence snapshots, reports, workflow runs, notifications,
+  mitigation tasks, attendance, and inspections. Reports, intelligence rows, and the audit log
+  are small compared with media; media is usually the storage driver.
 - Test a restore before relying on it. A restored database needs the same index sync as a fresh
   deployment.
 
@@ -229,10 +264,13 @@ intelligence run for an active site.
 2. Deploy the new frontend build and backend/AI versions together.
 3. Keep `syncIndexes()` in the startup path so new unique constraints are applied.
 4. Run the health and deployment checks.
-5. Run a single workflow and confirm the four reports and PDF download.
+5. Run a single workflow and confirm seven completed steps (including `mitigation`), the four default reports, and PDF download.
 6. If rolling back, keep the previous image/build available. Stored M4 snapshots are versioned, so
    older rows remain readable; a rollback does not require deleting `project_intelligence`,
    `project_reports`, `executive_alerts` or `workflow_runs`.
 
-The version strings `m4-intelligence-v1`, `m4-reporting-v1` and `m4-orchestration-v1` are stored
+The version strings `m4-intelligence-v1`, `m4-reporting-v1`, and `m4-orchestration-v1` are stored
 with the data. Bump them when the rules change so old and new results can be distinguished.
+Notification routing, zone scoring, mitigation tasks, attendance, and inspections are additive
+collections; a rollback that stops writing them leaves existing M1–M4 data readable, and their
+unique indexes can be dropped only if the Module 8 collections are intentionally discarded.

@@ -16,6 +16,8 @@ import complianceRouter from './routes/compliance.js';
 import intelligenceRouter from './routes/intelligence.js';
 import reportsRouter from './routes/reports.js';
 import executiveRouter from './routes/executive.js';
+import notificationsRouter from './routes/notifications.js';
+import mitigationRouter from './routes/mitigation.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 export function createApp() {
@@ -64,6 +66,9 @@ export function createApp() {
   app.use('/api/intelligence', intelligenceRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/executive', executiveRouter);
+  // Module 8 — notification and workflow services.
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/mitigation', mitigationRouter);
 
   // In production the API can serve the built React application, making the
   // platform one deployable unit. Development continues to use Vite on :5173.

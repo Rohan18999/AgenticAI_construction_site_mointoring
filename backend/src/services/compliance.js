@@ -4,6 +4,7 @@ import MonitoringImage from '../models/MonitoringImage.js';
 import SafetyAssessment from '../models/SafetyAssessment.js';
 import SafetyAlert from '../models/SafetyAlert.js';
 import Incident from '../models/Incident.js';
+import Inspection from '../models/Inspection.js';
 import InsurancePolicy from '../models/InsurancePolicy.js';
 import ComplianceAssessment from '../models/ComplianceAssessment.js';
 import ComplianceCheck from '../models/ComplianceCheck.js';
@@ -46,7 +47,7 @@ export async function collectProjectEvidence(siteId, options = {}) {
   const windowDays = options.windowDays || EVIDENCE_WINDOW_DAYS;
   const since = daysAgo(now, windowDays);
 
-  const [site, hazards, assessments, alerts, incidents, policyRecords, lastMedia] =
+  const [site, hazards, assessments, alerts, incidents, policyRecords, lastMedia, lastInspection] =
     await Promise.all([
       Site.findById(siteId).lean(),
       Hazard.find({
@@ -82,6 +83,10 @@ export async function collectProjectEvidence(siteId, options = {}) {
         .sort({ analyzedAt: -1, createdAt: -1 })
         .select('analyzedAt createdAt')
         .lean(),
+      Inspection.findOne({ siteId, completedAt: { $ne: null } })
+        .sort({ completedAt: -1 })
+        .select('completedAt title type inspector score')
+        .lean(),
     ]);
 
   const policies = decoratePolicies(policyRecords, now);
@@ -96,6 +101,8 @@ export async function collectProjectEvidence(siteId, options = {}) {
     policies,
     policy,
     lastMediaAt: lastMedia?.analyzedAt || lastMedia?.createdAt || null,
+    lastInspection: lastInspection || null,
+    lastInspectionAt: lastInspection?.completedAt || null,
     windowDays,
   };
 }

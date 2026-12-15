@@ -536,6 +536,128 @@ function healthReport({ site, intelligence }) {
   };
 }
 
+function incidentReports({ site, intelligence, evidence, now }) {
+  const incidents = (evidence.incidents || []).slice(0, 5);
+  if (!incidents.length) {
+    return [
+      {
+        reportType: 'incident',
+        title: `Incident Report — ${site.name}`,
+        periodFrom: new Date(now.getTime() - (intelligence.evidenceWindowDays || 30) * DAY_MS),
+        periodTo: now,
+        summary: `No incident is recorded for ${site.name} in the evidence window, so no per-incident report could be produced.`,
+        sections: [
+          section(
+            'incident_register',
+            'Incident register',
+            'The Compliance Agent incident register is empty for this site.',
+            { items: [] },
+          ),
+        ],
+        metrics: { ...metricRows(intelligence), incidentsInReport: 0 },
+      },
+    ];
+  }
+
+  return incidents.map((incident) => {
+    const occurredAt = toDate(incident.occurredAt || incident.createdAt) || now;
+    const relatedHazards = (evidence.hazards || [])
+      .filter((hazard) => incident.zone && hazard.zone === incident.zone)
+      .slice(0, 5);
+    const actions = (intelligence.recommendations || [])
+      .filter((recommendation) =>
+        (recommendation.relatedRisks || []).some((risk) =>
+          String(risk).toLowerCase().includes('incident'),
+        ),
+      )
+      .slice(0, 5);
+
+    return {
+      reportType: 'incident',
+      title: `Incident Report — ${incident.incidentType} — ${site.name}`,
+      periodFrom: new Date(occurredAt.getTime() - DAY_MS),
+      periodTo: now,
+      summary: `${incident.severity} severity ${incident.incidentType.toLowerCase()} recorded at ${
+        site.name
+      }${incident.zone ? ` in ${incident.zone}` : ''} on ${formatDate(occurredAt)}. Current status: ${
+        incident.status
+      }.`,
+      sections: [
+        section(
+          'incident_detail',
+          'Incident detail',
+          incident.description || 'No description was recorded.',
+          {
+            items: [
+              item('Incident type', incident.incidentType, {
+                status: incident.severity,
+                refId: String(incident._id),
+                path: '/compliance',
+              }),
+              item('Occurred', formatDate(occurredAt), { value: occurredAt.toISOString() }),
+              item('Zone', incident.zone || 'Site-wide'),
+              item('Reported by', incident.reportedBy || 'Not recorded'),
+              item('Status', incident.status, { status: incident.status }),
+              item(
+                'Escalation level',
+                incident.escalationLevel ? `Level ${incident.escalationLevel}` : 'None dispatched',
+              ),
+            ],
+          },
+        ),
+        section(
+          'zone_evidence',
+          'Related evidence in the same zone',
+          relatedHazards.length
+            ? `${relatedHazards.length} hazard record(s) in ${incident.zone || 'the site'} are shown for context. They are not asserted to be the cause.`
+            : 'No hazard record is stored for the same zone, so no contextual evidence is available.',
+          {
+            items: relatedHazards.map((hazard) =>
+              item(
+                hazard.hazardType || hazard.className || 'Hazard',
+                `${hazard.riskLevel} · ${hazard.riskScore}/100 · ${formatDate(hazard.detectedAt)}`,
+                {
+                  status: hazard.riskLevel,
+                  refId: String(hazard._id),
+                  path: `/hazards/${hazard._id}`,
+                },
+              ),
+            ),
+          },
+        ),
+        section(
+          'corrective_actions',
+          'Corrective actions',
+          actions.length
+            ? 'Actions come from the latest intelligence run. A causal link is not asserted.'
+            : 'No recommendation in the latest intelligence run references an incident. Record the corrective action in the workflow register.',
+          {
+            items: actions.map((recommendation) =>
+              item(recommendation.title, recommendation.action, {
+                status: recommendation.priority,
+                refId: recommendation.source,
+                path: '/workflows',
+              }),
+            ),
+          },
+        ),
+        section(
+          'methodology',
+          'Methodology',
+          'This report restates stored incident records and related evidence. It does not determine cause, fault or liability.',
+          {
+            bullets: [
+              `Evidence window: ${intelligence.evidenceWindowDays || 30} day(s).`,
+              'Severity is the recorded incident severity, not a re-estimate.',
+            ],
+          },
+        ),
+      ],
+      metrics: { ...metricRows(intelligence), incidentsInReport: 1 },
+    };
+  });
+}
+
 /**
  * The Reporting Agent.
  *
@@ -548,7 +670,7 @@ export function runReportingAgent({ site, intelligence, evidence = {}, now = new
 
   const requested = reportTypes && reportTypes.length
     ? reportTypes
-    : REPORT_TYPES.map((report) => report.key);
+    : REPORT_TYPES.filter((report) => !report.onDemand).map((report) => report.key);
 
   const drafts = [];
   requested.forEach((type) => {
@@ -556,6 +678,7 @@ export function runReportingAgent({ site, intelligence, evidence = {}, now = new
     if (type === 'executive') drafts.push(executiveReport({ site, intelligence }));
     if (type === 'audit') drafts.push(auditReport({ site, intelligence, evidence }));
     if (type === 'health') drafts.push(healthReport({ site, intelligence }));
+    if (type === 'incident') drafts.push(...incidentReports({ site, intelligence, evidence, now }));
   });
 
   return drafts.map((draft) => ({

@@ -166,4 +166,4 @@ The script:
 - Worker identity is manual; there is no cross-image re-identification.
 - Association is 2D geometric; occlusion can still produce unverified items.
 - Confidence thresholds are global, not per-class tuned.
-- No notification transport (email/SMS/push); alerts are surfaced in the dashboard API/UI.
+- Notification transport is provided by the Module 8 notification service (Email/SMS/Slack/Teams) and documented in [`m8-flow.md`](m8-flow.md). Alerts remain visible in the dashboard API/UI; channels without configured transport are recorded as `Skipped`, never as delivered.

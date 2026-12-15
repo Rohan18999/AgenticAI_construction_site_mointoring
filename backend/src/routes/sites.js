@@ -20,8 +20,33 @@ import logger from '../utils/logger.js';
 import { deleteImagesForSite } from '../services/monitoring.js';
 import { removeStoredFile } from '../services/storage.js';
 import { normaliseRequiredPpe } from '../config/safetyRules.js';
+import { normaliseContact } from '../config/notificationRules.js';
+import { ZONE_KINDS } from '../models/Site.js';
+import Notification from '../models/Notification.js';
+import MitigationTask from '../models/MitigationTask.js';
+import Attendance from '../models/Attendance.js';
+import Inspection from '../models/Inspection.js';
 
 export const sitesRouter = express.Router();
+
+function sanitiseZones(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  return value
+    .map((zone) => {
+      const name = String(typeof zone === 'string' ? zone : zone?.name || '').trim().slice(0, 120);
+      const kind = typeof zone === 'object' && ZONE_KINDS.includes(zone?.kind) ? zone.kind : 'General';
+      const note =
+        typeof zone === 'object' ? String(zone?.note || '').trim().slice(0, 300) : '';
+      return { name, kind, note };
+    })
+    .filter((zone) => zone.name && !seen.has(zone.name) && seen.add(zone.name));
+}
+
+function sanitiseContacts(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map(normaliseContact).filter(Boolean);
+}
 
 function sanitiseSiteInput(body = {}) {
   const input = {};
@@ -30,6 +55,28 @@ function sanitiseSiteInput(body = {}) {
   if (body.description !== undefined) input.description = String(body.description).trim();
   if (body.status !== undefined) input.status = body.status;
   if (body.requiredPpe !== undefined) input.requiredPpe = normaliseRequiredPpe(body.requiredPpe);
+  if (body.startDate !== undefined) {
+    if (!body.startDate) input.startDate = null;
+    else {
+      const date = new Date(body.startDate);
+      if (Number.isNaN(date.getTime())) throw ApiError.badRequest('Invalid startDate');
+      input.startDate = date;
+    }
+  }
+  if (body.zones !== undefined) input.zones = sanitiseZones(body.zones);
+  if (body.notificationContacts !== undefined) {
+    input.notificationContacts = sanitiseContacts(body.notificationContacts);
+  }
+  if (body.escalationMinutes !== undefined) {
+    const minutes = Number(body.escalationMinutes);
+    if (body.escalationMinutes === null || body.escalationMinutes === '') {
+      input.escalationMinutes = null;
+    } else if (!Number.isFinite(minutes) || minutes < 0 || minutes > 10080) {
+      throw ApiError.badRequest('escalationMinutes must be between 0 and 10080');
+    } else {
+      input.escalationMinutes = minutes;
+    }
+  }
   return input;
 }
 
@@ -158,6 +205,10 @@ sitesRouter.delete('/:id', async (req, res) => {
   await ExecutiveAlert.deleteMany({ siteId: site._id });
   await WorkflowRun.deleteMany({ siteId: site._id });
   await ProjectIntelligence.deleteMany({ siteId: site._id });
+  await Notification.deleteMany({ siteId: site._id });
+  await MitigationTask.deleteMany({ siteId: site._id });
+  await Attendance.deleteMany({ siteId: site._id });
+  await Inspection.deleteMany({ siteId: site._id });
   await deleteImagesForSite(site._id);
   await site.deleteOne();
 

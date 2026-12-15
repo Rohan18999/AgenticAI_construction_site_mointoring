@@ -11,6 +11,7 @@ import ComplianceAssessment from '../models/ComplianceAssessment.js';
 import ComplianceCheck from '../models/ComplianceCheck.js';
 import InsuranceCase from '../models/InsuranceCase.js';
 import ApiError from '../utils/ApiError.js';
+import logger from '../utils/logger.js';
 import { ruleCatalog, COMPLIANCE_CATEGORIES } from '../config/complianceRules.js';
 import {
   runAssessment,
@@ -34,6 +35,13 @@ import {
   removeInsuranceDocument,
   resolveInsuranceSourceFile,
 } from '../services/insuranceDocuments.js';
+import { notifyIncident } from '../services/notifications.js';
+import {
+  listInspections,
+  createInspection,
+  updateInspection,
+  inspectionSummary,
+} from '../services/inspections.js';
 
 export const complianceRouter = express.Router();
 
@@ -312,6 +320,29 @@ complianceRouter.get('/report', async (req, res) => {
   res.send(pdf);
 });
 
+/* -------------------------------------------------------------- inspections */
+
+complianceRouter.get('/inspections', async (req, res) => {
+  const siteId = requireSiteId(req);
+  res.json(await listInspections(siteId, req.query));
+});
+
+complianceRouter.get('/inspections/summary', async (req, res) => {
+  const siteId = requireSiteId(req);
+  res.json(await inspectionSummary(siteId));
+});
+
+complianceRouter.post('/inspections', async (req, res) => {
+  const siteId = requireSiteId(req);
+  const inspection = await createInspection(siteId, req.body || {});
+  res.status(201).json(inspection);
+});
+
+complianceRouter.patch('/inspections/:id', async (req, res) => {
+  validObjectId(req.params.id, 'inspection id');
+  res.json(await updateInspection(req.params.id, req.body || {}));
+});
+
 /* --------------------------------------------------------------- incidents */
 
 complianceRouter.get('/incidents', async (req, res) => {
@@ -352,10 +383,28 @@ complianceRouter.post('/incidents', async (req, res) => {
     status,
     description: String(req.body?.description || '').trim(),
     reportedBy: String(req.body?.reportedBy || '').trim(),
+    zone: String(req.body?.zone || 'Site-wide').slice(0, 120),
     occurredAt: parseDate(req.body?.occurredAt, 'occurredAt') || new Date(),
     closedAt: status === 'Closed' ? new Date() : null,
     closedBy: status === 'Closed' ? String(req.body?.reportedBy || '').trim() : '',
   });
+
+  // Module 8: incident escalation. A transport failure is logged inside the
+  // dispatcher and never blocks recording the incident itself.
+  try {
+    const fullSite = await Site.findById(siteId);
+    const result = await notifyIncident(fullSite, incident);
+    if (result.total > 0) {
+      incident.escalationLevel = 1;
+      await incident.save();
+    }
+  } catch (error) {
+    logger.warn('Incident notification failed', {
+      incidentId: String(incident._id),
+      error: error.message,
+    });
+  }
+
   res.status(201).json(incident);
 });
 

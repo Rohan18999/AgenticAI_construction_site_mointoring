@@ -12,15 +12,18 @@ import {
 import {
   confirmInsuranceExtraction,
   createIncident,
+  createInspection,
   createInsurancePolicy,
   deleteInsuranceDocument,
   deleteInsurancePolicy,
   discardInsuranceDocument,
   downloadComplianceReport,
   errorMessage,
-  getComplianceHistory,
   getComplianceAssessment,
+  getComplianceHistory,
   getComplianceOverview,
+  getInspectionSummary,
+  getInspections,
   getInsuranceDocument,
   getInsuranceDocuments,
   getSites,
@@ -28,6 +31,7 @@ import {
   resolveComplianceCheck,
   runComplianceAssessment,
   updateIncident,
+  updateInspection,
   updateInsurancePolicy,
   uploadInsuranceDocument,
 } from '../services/api.js';
@@ -142,6 +146,16 @@ function emptyIncidentForm() {
   };
 }
 
+function emptyInspectionForm() {
+  return {
+    type: 'Routine',
+    title: '',
+    scheduledFor: new Date().toISOString().slice(0, 10),
+    inspector: '',
+    zone: '',
+  };
+}
+
 function emptyPolicyForm() {
   return {
     insurer: '',
@@ -229,6 +243,9 @@ export default function Compliance() {
   const [overview, setOverview] = useState(null);
   const [history, setHistory] = useState([]);
   const [incidentForm, setIncidentForm] = useState(emptyIncidentForm);
+  const [inspections, setInspections] = useState([]);
+  const [inspectionSummary, setInspectionSummary] = useState(null);
+  const [inspectionForm, setInspectionForm] = useState(emptyInspectionForm);
   const [policyForm, setPolicyForm] = useState(emptyPolicyForm);
   const [policyFormOpen, setPolicyFormOpen] = useState(false);
   const [editingPolicyId, setEditingPolicyId] = useState('');
@@ -250,6 +267,8 @@ export default function Compliance() {
       setOverview(null);
       setHistory([]);
       setDocuments([]);
+      setInspections([]);
+      setInspectionSummary(null);
       setPolicyForm(emptyPolicyForm());
       setPolicyFormOpen(false);
       setEditingPolicyId('');
@@ -266,14 +285,19 @@ export default function Compliance() {
     setAssessmentDetail(null);
     setDetailError('');
     try {
-      const [overviewData, historyData, documentData] = await Promise.all([
-        getComplianceOverview(selectedSite),
-        getComplianceHistory(selectedSite, 8),
-        getInsuranceDocuments(selectedSite).catch(() => []),
-      ]);
+      const [overviewData, historyData, documentData, inspectionData, inspectionSummaryData] =
+        await Promise.all([
+          getComplianceOverview(selectedSite),
+          getComplianceHistory(selectedSite, 8),
+          getInsuranceDocuments(selectedSite).catch(() => []),
+          getInspections(selectedSite, { limit: 50 }).catch(() => ({ items: [] })),
+          getInspectionSummary(selectedSite).catch(() => null),
+        ]);
       setOverview(overviewData);
       setHistory(historyData || []);
       setDocuments(documentData || []);
+      setInspections(inspectionData?.items || []);
+      setInspectionSummary(inspectionSummaryData);
       // The policy form is a data-entry form, not a read-only view of the
       // stored record. Clear it when the site changes so a draft cannot be
       // submitted against another site. Reloading the same site after an
@@ -424,6 +448,57 @@ export default function Compliance() {
     try {
       await updateIncident(incident._id, { status: 'Closed', closedBy: 'Supervisor' });
       setNotice(`Incident closed: ${incident.incidentType}`);
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function scheduleInspection(event) {
+    event.preventDefault();
+    if (!siteId) {
+      setError('Select a site before scheduling an inspection.');
+      return;
+    }
+    if (!inspectionForm.title.trim()) {
+      setError('Enter an inspection title.');
+      return;
+    }
+    setBusy('inspection');
+    setError('');
+    setNotice('');
+    try {
+      await createInspection({
+        siteId,
+        type: inspectionForm.type,
+        title: inspectionForm.title.trim(),
+        scheduledFor: new Date(inspectionForm.scheduledFor).toISOString(),
+        inspector: inspectionForm.inspector.trim(),
+        zone: inspectionForm.zone || 'Site-wide',
+        createdBy: 'Supervisor',
+      });
+      setInspectionForm(emptyInspectionForm());
+      setNotice('Inspection scheduled. It becomes evidence once completed.');
+      await load(siteId);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function completeInspection(inspection) {
+    setBusy(`inspection-${inspection._id}`);
+    setError('');
+    setNotice('');
+    try {
+      await updateInspection(inspection._id, {
+        status: 'Completed',
+        findings: inspection.findings || 'Inspection completed from the compliance register.',
+      });
+      setNotice(`Inspection completed: ${inspection.title}`);
       await load(siteId);
     } catch (err) {
       setError(errorMessage(err));
@@ -1036,6 +1111,134 @@ export default function Compliance() {
           </div>
         </>
       )}
+
+      <div className="panel" data-testid="inspection-register">
+        <div className="panel-heading">
+          <div>
+            <div className="panel-title">Inspection register</div>
+            <p className="panel-note">
+              A completed inspection is direct evidence for the current-inspection requirement. An
+              overdue inspection is flagged and notified; it is never auto-completed.
+            </p>
+          </div>
+          <span className="panel-count">
+            {inspectionSummary
+              ? `${inspectionSummary.completed} completed · ${inspectionSummary.overdue} overdue`
+              : 'No register'}
+          </span>
+        </div>
+
+        <form className="m3-form" onSubmit={scheduleInspection}>
+          <div className="m3-form-grid">
+            <label>
+              Inspection type
+              <select
+                value={inspectionForm.type}
+                onChange={(event) =>
+                  setInspectionForm((prev) => ({ ...prev, type: event.target.value }))
+                }
+              >
+                <option>Routine</option>
+                <option>Statutory</option>
+                <option>Insurance</option>
+                <option>Special</option>
+              </select>
+            </label>
+            <label>
+              Title
+              <input
+                value={inspectionForm.title}
+                onChange={(event) =>
+                  setInspectionForm((prev) => ({ ...prev, title: event.target.value }))
+                }
+                placeholder="e.g. Monthly scaffold inspection"
+                maxLength={200}
+              />
+            </label>
+            <label>
+              Scheduled for
+              <input
+                type="date"
+                value={inspectionForm.scheduledFor}
+                onChange={(event) =>
+                  setInspectionForm((prev) => ({ ...prev, scheduledFor: event.target.value }))
+                }
+              />
+            </label>
+            <label>
+              Inspector
+              <input
+                value={inspectionForm.inspector}
+                onChange={(event) =>
+                  setInspectionForm((prev) => ({ ...prev, inspector: event.target.value }))
+                }
+                placeholder="Competent person"
+                maxLength={120}
+              />
+            </label>
+          </div>
+          <div className="form-actions">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!siteId || busy === 'inspection'}
+            >
+              {busy === 'inspection' ? 'Saving…' : 'Schedule inspection'}
+            </button>
+          </div>
+        </form>
+
+        {inspections.length ? (
+          <div className="table-scroll">
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>Scheduled</th>
+                  <th>Title</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {inspections.map((inspection) => (
+                  <tr key={inspection._id}>
+                    <td>{formatDate(inspection.scheduledFor)}</td>
+                    <td>
+                      <strong>{inspection.title}</strong>
+                      <span className="cell-sub">
+                        {inspection.inspector || 'Inspector not recorded'}
+                        {inspection.completedAt
+                          ? ` · completed ${formatDate(inspection.completedAt)}`
+                          : ''}
+                      </span>
+                    </td>
+                    <td>{inspection.type}</td>
+                    <td>
+                      <StatusBadge status={inspection.derivedStatus || inspection.status} />
+                    </td>
+                    <td>
+                      {inspection.derivedStatus !== 'Completed' &&
+                      inspection.derivedStatus !== 'Cancelled' ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-small"
+                          onClick={() => completeInspection(inspection)}
+                          disabled={busy === `inspection-${inspection._id}`}
+                        >
+                          Mark complete
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="panel-note">No inspection is recorded for this site.</p>
+        )}
+      </div>
 
       <div className="panel-grid two">
         <div className="panel">

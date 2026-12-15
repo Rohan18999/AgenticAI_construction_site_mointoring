@@ -6,8 +6,10 @@ import {
   highestSeverity,
   normaliseRequiredPpe,
 } from '../config/safetyRules.js';
+import { isNearWorker, normaliseClass as normaliseHazardClass } from '../engine/hazardInterpreter.js';
+import { machineryClasses } from '../config/riskRules.js';
 
-export const SAFETY_RULES_VERSION = 'm2-safety-rules-v2';
+export const SAFETY_RULES_VERSION = 'm2-safety-rules-v3';
 
 export { PPE_RULES, DEFAULT_REQUIRED_PPE };
 export const REQUIRED_PPE = PPE_RULES;
@@ -116,6 +118,89 @@ function resolveRequiredItems(requiredPpe) {
   return PPE_RULES.filter((rule) => wanted.has(rule.item));
 }
 
+export const BEHAVIOUR_LABELS = {
+  unsafe_ppe: 'PPE non-compliance',
+  multiple_ppe_failures: 'Multiple PPE failures',
+  unverified_ppe: 'PPE not verifiable',
+  machinery_proximity: 'Worker in machinery proximity',
+  no_ppe_evidence: 'No PPE evidence visible',
+};
+
+/**
+ * Unsafe behaviour flags for one worker observation.
+ *
+ * A flag is only raised from evidence in the image: an explicit `no_*`
+ * detection, two or more missing items, an unverified item, or a worker box
+ * inside the approximate machinery proximity zone used by the Site Risk Agent.
+ * Nothing is inferred from history here; repeat escalation stays on the
+ * violation record.
+ */
+export function behaviourFlags({ violations = [], unknownItems = [], compliantItems = [], nearMachinery = false }) {
+  const flags = [];
+  if (violations.length) {
+    flags.push({
+      key: 'unsafe_ppe',
+      label: BEHAVIOUR_LABELS.unsafe_ppe,
+      severity: highestSeverity(violations),
+      detail: `${violations.length} required item(s) confirmed missing: ${violations
+        .map((violation) => violation.ppeType)
+        .join(', ')}.`,
+    });
+  }
+  if (violations.length >= 2) {
+    flags.push({
+      key: 'multiple_ppe_failures',
+      label: BEHAVIOUR_LABELS.multiple_ppe_failures,
+      severity: 'High',
+      detail: `${violations.length} required PPE items were missing on the same worker at the same time.`,
+    });
+  }
+  if (!violations.length && unknownItems.length) {
+    flags.push({
+      key: 'unverified_ppe',
+      label: BEHAVIOUR_LABELS.unverified_ppe,
+      severity: 'Low',
+      detail: `No violation was observed, but ${unknownItems.length} required item(s) were not visible.`,
+    });
+  }
+  if (!violations.length && !compliantItems.length && !unknownItems.length) {
+    flags.push({
+      key: 'no_ppe_evidence',
+      label: BEHAVIOUR_LABELS.no_ppe_evidence,
+      severity: 'Low',
+      detail: 'No PPE detection was associated with this worker.',
+    });
+  }
+  if (nearMachinery) {
+    flags.push({
+      key: 'machinery_proximity',
+      label: BEHAVIOUR_LABELS.machinery_proximity,
+      severity: 'High',
+      detail:
+        'The worker box is inside the approximate machinery proximity zone (image-space indicator, not a measured distance).',
+    });
+  }
+  return flags;
+}
+
+/** Corrective actions for one observation, derived from the same evidence. */
+export function recommendationFor({ violations = [], unknownItems = [], nearMachinery = false }) {
+  const actions = violations
+    .map((violation) => PPE_RULES.find((rule) => rule.item === violation.ppeType)?.recommendation)
+    .filter(Boolean);
+  if (nearMachinery) {
+    actions.push(
+      'Keep the worker outside the machine swing radius, confirm the operator can see them and use a banksman where required.',
+    );
+  }
+  if (!actions.length && unknownItems.length) {
+    actions.push(
+      'Capture a clearer, closer image of the worker so the Safety Agent can verify the required PPE.',
+    );
+  }
+  return actions.join(' ');
+}
+
 export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
   const rules = resolveRequiredItems(context.requiredPpe);
   const violationConfidence =
@@ -140,6 +225,10 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
       name: normaliseClass(detection.className),
     }))
     .filter(({ box, name }) => box && name !== 'person');
+
+  const machinery = list
+    .map((detection) => ({ detection, box: bboxOf(detection) }))
+    .filter(({ detection, box }) => box && machineryClasses.includes(normaliseHazardClass(detection.className)));
 
   const assigned = assignDetectionsToWorkers(
     persons.map(({ box }) => ({ box })),
@@ -202,12 +291,16 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
     const verifiedItemCount = compliantItems.length + missingItems.length;
     const compliant = violations.length === 0 && verifiedItemCount > 0;
     const verified = unknownItems.length === 0;
+    const nearMachinery = machinery.some((machine) =>
+      isNearWorker(box, machine.box, imageMeta),
+    );
 
     return {
       siteId: context.siteId,
       imageId: context.imageId,
       workerId: null,
       workerCode: '',
+      zone: context.zone || imageMeta.zone || 'Site-wide',
       observationIndex: personIndex,
       boundingBox: box,
       compliant,
@@ -216,6 +309,13 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
       missingItems,
       unknownItems,
       violations,
+      behaviorFlags: behaviourFlags({
+        violations,
+        unknownItems,
+        compliantItems,
+        nearMachinery,
+      }),
+      recommendation: recommendationFor({ violations, unknownItems, nearMachinery }),
       severity,
       repeatCount: 1,
     };
@@ -241,6 +341,13 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
     ? Math.round((verifiedWorkers / totalWorkers) * 10000) / 100
     : 0;
 
+  const behaviorCounts = {};
+  observations.forEach((observation) => {
+    (observation.behaviorFlags || []).forEach((flag) => {
+      behaviorCounts[flag.key] = (behaviorCounts[flag.key] || 0) + 1;
+    });
+  });
+
   return {
     assessments: observations,
     summary: {
@@ -260,6 +367,8 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
       verifiedComplianceRate,
       violationCount: observations.reduce((count, item) => count + item.violations.length, 0),
       unknownItemCount: observations.reduce((count, item) => count + item.unknownItems.length, 0),
+      behaviorCounts,
+      positiveBehaviorWorkers: observations.filter((item) => !(item.behaviorFlags || []).length).length,
     },
   };
 }
@@ -269,6 +378,9 @@ export default {
   associationScore,
   assignDetectionsToWorkers,
   associateDetectionToWorker,
+  behaviourFlags,
+  recommendationFor,
+  BEHAVIOUR_LABELS,
   REQUIRED_PPE,
   PPE_RULES,
   DEFAULT_REQUIRED_PPE,

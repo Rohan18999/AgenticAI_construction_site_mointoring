@@ -24,6 +24,7 @@ const safetyAssessmentSchema = new mongoose.Schema(
     siteId: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, index: true },
     imageId: { type: mongoose.Schema.Types.ObjectId, ref: 'MonitoringImage', required: true, index: true },
     workerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Worker', default: null, index: true },
+    zone: { type: String, trim: true, maxlength: 120, default: 'Site-wide', index: true },
     observationIndex: { type: Number, required: true, min: 0 },
     workerCode: { type: String, trim: true, maxlength: 60, default: '' },
     boundingBox: {
@@ -44,6 +45,31 @@ const safetyAssessmentSchema = new mongoose.Schema(
     /** Items that were neither confirmed nor contradicted in the image. */
     unknownItems: { type: [String], default: [] },
     violations: { type: [violationSchema], default: [] },
+    /**
+     * Unsafe worker behaviour derived from the same evidence. A flag is either
+     * a confirmed violation or an explicitly unverified item; nothing is
+     * inferred beyond what the detections support.
+     */
+    behaviorFlags: {
+      type: [
+        new mongoose.Schema(
+          {
+            key: { type: String, required: true },
+            label: { type: String, required: true },
+            severity: {
+              type: String,
+              enum: ['Low', 'Medium', 'High', 'Critical'],
+              default: 'Medium',
+            },
+            detail: { type: String, default: '' },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    /** Safety Agent recommendation for this observation. */
+    recommendation: { type: String, default: '', maxlength: 600 },
     severity: {
       type: String,
       enum: ['Low', 'Medium', 'High', 'Critical'],

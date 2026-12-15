@@ -88,6 +88,7 @@ const patternSchema = new mongoose.Schema(
 
 const recommendationSchema = new mongoose.Schema(
   {
+    key: { type: String, default: '', maxlength: 120 },
     priority: { type: String, enum: ['P1', 'P2', 'P3'], default: 'P3' },
     title: { type: String, required: true },
     action: { type: String, required: true },

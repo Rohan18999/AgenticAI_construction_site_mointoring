@@ -55,6 +55,30 @@ vi.mock('../../services/api.js', () => ({
   getIncidents: vi.fn(),
   createIncident: vi.fn(),
   updateIncident: vi.fn(),
+  getInspections: vi.fn(),
+  getInspectionSummary: vi.fn(),
+  createInspection: vi.fn(),
+  updateInspection: vi.fn(),
+  getRiskHeatmap: vi.fn(),
+  getZoneRiskMap: vi.fn(),
+  getRecommendations: vi.fn(),
+  getSafetyBehavior: vi.fn(),
+  getZoneNames: vi.fn(),
+  getAttendance: vi.fn(),
+  getAttendanceSummary: vi.fn(),
+  recordAttendance: vi.fn(),
+  checkOutAttendance: vi.fn(),
+  uploadSnapshot: vi.fn(),
+  getNotificationConfig: vi.fn(),
+  getNotifications: vi.fn(),
+  getNotificationSummary: vi.fn(),
+  sendTestNotification: vi.fn(),
+  retryNotification: vi.fn(),
+  getMitigationTasks: vi.fn(),
+  getMitigationSummary: vi.fn(),
+  createMitigationTask: vi.fn(),
+  updateMitigationTask: vi.fn(),
+  syncMitigationTasks: vi.fn(),
   downloadComplianceReport: vi.fn(),
   fileUrl: vi.fn((path) => (path ? `/api/monitoring/files/${path}` : '')),
   errorMessage: vi.fn((error) => error?.message || 'Request failed'),
@@ -138,6 +162,19 @@ beforeEach(() => {
   api.getWorkers.mockResolvedValue([]);
   api.getSafetyAssessments.mockResolvedValue({ items: [] });
   api.getSafetyAlerts.mockResolvedValue({ items: [] });
+  api.getRiskHeatmap.mockResolvedValue({
+    windowDays: 90,
+    inherent: { cells: [] },
+    residual: { cells: [] },
+    definitions: { inherent: 'Inherent definition', residual: 'Residual definition' },
+  });
+  api.getZoneRiskMap.mockResolvedValue(null);
+  api.getRecommendations.mockResolvedValue(null);
+  api.getSafetyBehavior.mockResolvedValue({ flags: [], byZone: [], unsafeBehaviorRate: null });
+  api.getAttendance.mockResolvedValue({ items: [] });
+  api.getAttendanceSummary.mockResolvedValue(null);
+  api.getInspections.mockResolvedValue({ items: [] });
+  api.getInspectionSummary.mockResolvedValue(null);
 });
 
 describe('dashboard', () => {
@@ -210,6 +247,9 @@ describe('site creation form', () => {
         location: 'Hyderabad',
         description: 'Tower construction with active machinery.',
         status: 'Active',
+        startDate: null,
+        zones: [],
+        notificationContacts: [],
       }),
     );
   });

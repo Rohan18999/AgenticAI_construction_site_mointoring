@@ -4,7 +4,7 @@ import ProjectReport from '../models/ProjectReport.js';
 import ProjectIntelligence from '../models/ProjectIntelligence.js';
 import ApiError from '../utils/ApiError.js';
 import { runReportingAgent } from '../agents/reportingAgent.js';
-import { REPORT_TYPE_KEYS, reportTypeKeys } from '../config/m4Rules.js';
+import { REPORT_TYPE_KEYS, DEFAULT_REPORT_TYPE_KEYS, reportTypeKeys } from '../config/m4Rules.js';
 import { collectIntelligenceEvidence, latestIntelligence, runIntelligenceForSite } from './intelligence.js';
 
 /**
@@ -72,7 +72,7 @@ export async function generateReportsForSite(siteId, options = {}) {
     site,
     intelligence,
     reports,
-    reportTypes: reportTypes.length ? reportTypes : [...REPORT_TYPE_KEYS],
+    reportTypes: reportTypes.length ? reportTypes : [...DEFAULT_REPORT_TYPE_KEYS],
   };
 }
 
@@ -107,7 +107,7 @@ export async function latestReportsByType(siteId) {
   ]);
 
   const byType = new Map(latest.map((row) => [row._id, row.report]));
-  return REPORT_TYPE_KEYS.map((type) => byType.get(type) || null);
+  return DEFAULT_REPORT_TYPE_KEYS.map((type) => byType.get(type) || null);
 }
 
 export async function getReport(id) {

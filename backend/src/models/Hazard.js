@@ -37,6 +37,8 @@ const hazardSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    /** Site area the evidence belongs to (copied from the monitoring media). */
+    zone: { type: String, trim: true, maxlength: 120, default: 'Site-wide', index: true },
     hazardType: { type: String, required: true },
     category: { type: String, required: true, index: true },
     description: { type: String, default: '' },

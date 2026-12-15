@@ -43,6 +43,17 @@ const monitoringImageSchema = new mongoose.Schema(
       default: 'image',
       index: true,
     },
+    /** Source of record: an operator upload or a CCTV/NVR snapshot. */
+    sourceType: {
+      type: String,
+      enum: ['Upload', 'CCTV'],
+      default: 'Upload',
+      index: true,
+    },
+    /** Camera or device name for CCTV snapshots. */
+    camera: { type: String, trim: true, maxlength: 120, default: '' },
+    /** Site area the media belongs to, used by the zone risk map. */
+    zone: { type: String, trim: true, maxlength: 120, default: 'Site-wide', index: true },
     fileHash: { type: String, required: true },
     originalFilename: { type: String, default: '' },
     mimetype: { type: String, required: true },

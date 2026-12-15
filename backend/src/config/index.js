@@ -66,9 +66,58 @@ export const config = {
     // in the test environment so API tests stay deterministic.
     autoOrchestrate:
       process.env.M4_AUTO_ORCHESTRATE !== 'false' && process.env.NODE_ENV !== 'test',
+    // Automated compliance/orchestration cycle, in minutes. 0 disables it.
+    // The scheduler is also disabled in the test environment.
+    autoOrchestrateIntervalMin:
+      process.env.NODE_ENV === 'test'
+        ? 0
+        : int(process.env.M4_AUTO_ORCHESTRATE_INTERVAL_MIN, 0),
+  },
+  /**
+   * Module 8 — Notification & Workflow.
+   *
+   * Every transport is optional. A channel with no configuration is reported
+   * as `Not configured` and dispatch is recorded as `Skipped` instead of
+   * silently pretending a message was delivered.
+   */
+  notifications: {
+    enabled: process.env.NOTIFICATIONS_ENABLED !== 'false',
+    email: {
+      host: process.env.SMTP_HOST || '',
+      port: int(process.env.SMTP_PORT, 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER || '',
+      pass: process.env.SMTP_PASS || '',
+      from: process.env.NOTIFY_EMAIL_FROM || '',
+      replyTo: process.env.NOTIFY_EMAIL_REPLY_TO || '',
+      /** Workspace-level recipients used when a site lists no contact. */
+      to: list(process.env.NOTIFY_EMAIL_TO, []),
+    },
+    sms: {
+      // Twilio-compatible REST endpoint. `SMS_PROVIDER_URL` is not set by
+      // default, so the channel is reported as not configured.
+      url:
+        process.env.SMS_PROVIDER_URL ||
+        (process.env.TWILIO_ACCOUNT_SID
+          ? `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`
+          : ''),
+      accountSid: process.env.TWILIO_ACCOUNT_SID || '',
+      authToken: process.env.TWILIO_AUTH_TOKEN || '',
+      apiKey: process.env.SMS_PROVIDER_TOKEN || '',
+      from: process.env.SMS_FROM || '',
+      to: list(process.env.NOTIFY_SMS_TO, []),
+    },
+    slack: { webhookUrl: process.env.SLACK_WEBHOOK_URL || '' },
+    teams: { webhookUrl: process.env.TEAMS_WEBHOOK_URL || '' },
+    /** Unacknowledged alerts escalate after this many minutes. 0 disables it. */
+    escalationMinutes: int(process.env.ALERT_ESCALATION_MINUTES, 30),
+    /** Timeout for a single HTTP transport call. */
+    timeoutMs: int(process.env.NOTIFY_TIMEOUT_MS, 10_000),
   },
   serveFrontend:
     process.env.SERVE_FRONTEND === 'true' || process.env.NODE_ENV === 'production',
+  /** Base URL used to build links inside notifications. */
+  appBaseUrl: (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/+$/, ''),
   projectRoot,
 };
 

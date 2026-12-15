@@ -15,6 +15,7 @@ export function run({ detections = [], imageMeta = {} } = {}, context = {}) {
     ...hazard,
     siteId: context.siteId,
     imageId: context.imageId,
+    zone: context.zone || 'Site-wide',
     modelVersion: context.modelVersion || '',
     status: 'Open',
   }));

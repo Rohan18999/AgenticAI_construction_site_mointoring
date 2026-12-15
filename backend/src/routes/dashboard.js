@@ -5,7 +5,11 @@ import MonitoringImage from '../models/MonitoringImage.js';
 import Hazard from '../models/Hazard.js';
 import SafetyAssessment from '../models/SafetyAssessment.js';
 import SafetyAlert from '../models/SafetyAlert.js';
+import ProjectIntelligence from '../models/ProjectIntelligence.js';
+import MitigationTask from '../models/MitigationTask.js';
 import ApiError from '../utils/ApiError.js';
+import { riskHeatmap, zoneRiskMap } from '../services/zones.js';
+import { recommendationKey } from '../services/mitigation.js';
 
 export const dashboardRouter = express.Router();
 
@@ -223,6 +227,93 @@ dashboardRouter.get('/safety-trends', async (req, res) => {
       };
     }),
   );
+});
+
+dashboardRouter.get('/risk-heatmap', async (req, res) => {
+  if (req.query.siteId && !mongoose.isValidObjectId(req.query.siteId)) {
+    throw ApiError.badRequest('Invalid siteId');
+  }
+  res.json(await riskHeatmap(req.query.siteId || null, { days: req.query.days }));
+});
+
+dashboardRouter.get('/zones', async (req, res) => {
+  const { siteId } = req.query;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  if (!mongoose.isValidObjectId(siteId)) throw ApiError.badRequest('Invalid siteId');
+  res.json(await zoneRiskMap(siteId, { days: req.query.days }));
+});
+
+/**
+ * Ranked recommendations for a site, joined with the mitigation task that
+ * tracks ownership and status. Recommendations are the Intelligence Engine's
+ * immutable output; the task is the mutable workflow record.
+ */
+dashboardRouter.get('/recommendations', async (req, res) => {
+  const { siteId } = req.query;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  if (!mongoose.isValidObjectId(siteId)) throw ApiError.badRequest('Invalid siteId');
+
+  const intelligence = await ProjectIntelligence.findOne({ siteId }).sort({ generatedAt: -1 });
+  if (!intelligence) {
+    return res.json({
+      generatedAt: null,
+      recommendations: [],
+      summary: { total: 0, p1: 0, p2: 0, p3: 0, tracked: 0, open: 0, overdue: 0 },
+      detail:
+        'No intelligence run exists for this site yet. Run the project workflow to generate recommendations.',
+    });
+  }
+
+  const tasks = await MitigationTask.find({ siteId }).lean();
+  const byKey = new Map(tasks.map((task) => [task.key, task]));
+  const now = Date.now();
+
+  const recommendations = (intelligence.recommendations || []).map((recommendation, index) => {
+    const key = recommendationKey(recommendation, index);
+    const task = byKey.get(key) || null;
+    return {
+      key,
+      priority: recommendation.priority,
+      title: recommendation.title,
+      action: recommendation.action,
+      rationale: recommendation.rationale,
+      source: recommendation.source,
+      relatedRisks: recommendation.relatedRisks || [],
+      task: task
+        ? {
+            id: task._id,
+            status: task.status,
+            owner: task.owner,
+            ownerEmail: task.ownerEmail,
+            dueAt: task.dueAt,
+            overdue: !['Closed', 'Cancelled'].includes(task.status)
+              ? Boolean(task.dueAt && new Date(task.dueAt).getTime() < now)
+              : false,
+            closureNote: task.closureNote,
+          }
+        : null,
+    };
+  });
+
+  const summary = {
+    total: recommendations.length,
+    p1: recommendations.filter((item) => item.priority === 'P1').length,
+    p2: recommendations.filter((item) => item.priority === 'P2').length,
+    p3: recommendations.filter((item) => item.priority === 'P3').length,
+    tracked: recommendations.filter((item) => item.task).length,
+    open: recommendations.filter(
+      (item) => item.task && ['Open', 'In Progress', 'Blocked'].includes(item.task.status),
+    ).length,
+    overdue: recommendations.filter((item) => item.task?.overdue).length,
+  };
+
+  return res.json({
+    generatedAt: intelligence.generatedAt,
+    projectRiskScore: intelligence.projectRiskScore,
+    projectRiskLevel: intelligence.projectRiskLevel,
+    recommendations,
+    summary,
+  });
 });
 
 dashboardRouter.get('/overview', async (req, res) => {

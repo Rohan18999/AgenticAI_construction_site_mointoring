@@ -6,6 +6,13 @@ import SafetyAssessment from '../models/SafetyAssessment.js';
 import SafetyAlert from '../models/SafetyAlert.js';
 import ApiError from '../utils/ApiError.js';
 import { assignWorkerToAssessment, workerSafetyHistory } from '../services/safetyWorkers.js';
+import {
+  recordAttendance,
+  checkOutAttendance,
+  listAttendance,
+  attendanceSummary,
+} from '../services/attendance.js';
+import { listZoneNames } from '../services/zones.js';
 
 export const safetyRouter = express.Router();
 
@@ -85,6 +92,7 @@ safetyRouter.get('/assessments', async (req, res) => {
     validObjectId(req.query.siteId, 'siteId');
     filter.siteId = req.query.siteId;
   }
+  if (req.query.zone) filter.zone = String(req.query.zone);
   if (req.query.imageId) {
     validObjectId(req.query.imageId, 'imageId');
     filter.imageId = req.query.imageId;
@@ -137,6 +145,7 @@ safetyRouter.get('/alerts', async (req, res) => {
     validObjectId(req.query.siteId, 'siteId');
     filter.siteId = req.query.siteId;
   }
+  if (req.query.zone) filter.zone = String(req.query.zone);
   if (req.query.workerId) {
     validObjectId(req.query.workerId, 'workerId');
     filter.workerId = req.query.workerId;
@@ -189,6 +198,129 @@ safetyRouter.patch('/alerts/:id/status', async (req, res) => {
   });
   if (!alert) throw ApiError.notFound('Safety alert not found');
   res.json(alert);
+});
+
+/**
+ * Unsafe worker behaviour analytics.
+ *
+ * Counts are derived from the behaviour flags the Safety Agent wrote to each
+ * assessment, so the panel never re-interprets the image on the client.
+ */
+safetyRouter.get('/behavior', async (req, res) => {
+  const match = {};
+  if (req.query.siteId) {
+    validObjectId(req.query.siteId, 'siteId');
+    match.siteId = new mongoose.Types.ObjectId(String(req.query.siteId));
+  }
+  const days = Math.min(365, Math.max(1, Number.parseInt(req.query.days, 10) || 30));
+  match.createdAt = { $gte: new Date(Date.now() - days * 86_400_000) };
+
+  const [flagRows, totals, zoneRows] = await Promise.all([
+    SafetyAssessment.aggregate([
+      { $match: match },
+      { $unwind: '$behaviorFlags' },
+      {
+        $group: {
+          _id: {
+            key: '$behaviorFlags.key',
+            label: '$behaviorFlags.label',
+            severity: '$behaviorFlags.severity',
+          },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]),
+    SafetyAssessment.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: null,
+          observations: { $sum: 1 },
+          flaggedObservations: {
+            $sum: {
+              $cond: [{ $gt: [{ $size: { $ifNull: ['$behaviorFlags', []] } }, 0] }, 1, 0],
+            },
+          },
+          observationsWithViolation: {
+            $sum: {
+              $cond: [{ $gt: [{ $size: { $ifNull: ['$violations', []] } }, 0] }, 1, 0],
+            },
+          },
+        },
+      },
+    ]),
+    SafetyAssessment.aggregate([
+      { $match: match },
+      { $unwind: '$behaviorFlags' },
+      {
+        $group: {
+          _id: { $ifNull: ['$zone', 'Site-wide'] },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]),
+  ]);
+
+  const row = totals[0] || {
+    observations: 0,
+    flaggedObservations: 0,
+    observationsWithViolation: 0,
+  };
+  res.json({
+    windowDays: days,
+    observations: row.observations,
+    unsafeBehaviorObservations: row.flaggedObservations,
+    violationObservations: row.observationsWithViolation,
+    unsafeBehaviorRate: row.observations
+      ? Math.round((row.flaggedObservations / row.observations) * 10000) / 100
+      : null,
+    flags: flagRows.map((item) => ({
+      key: item._id.key,
+      label: item._id.label,
+      severity: item._id.severity,
+      count: item.count,
+    })),
+    byZone: zoneRows.map((item) => ({ zone: item._id, count: item.count })),
+  });
+});
+
+/* ------------------------------------------------------------- attendance */
+
+safetyRouter.get('/attendance', async (req, res) => {
+  const siteId = req.query.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  validObjectId(siteId, 'siteId');
+  res.json(await listAttendance(siteId, req.query));
+});
+
+safetyRouter.get('/attendance/summary', async (req, res) => {
+  const siteId = req.query.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  validObjectId(siteId, 'siteId');
+  res.json(await attendanceSummary(siteId, { days: req.query.days }));
+});
+
+safetyRouter.post('/attendance', async (req, res) => {
+  const { siteId, ...payload } = req.body || {};
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  const record = await recordAttendance(siteId, payload);
+  res.status(201).json(record);
+});
+
+safetyRouter.patch('/attendance/:id/checkout', async (req, res) => {
+  const { siteId, ...payload } = req.body || {};
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  validObjectId(siteId, 'siteId');
+  res.json(await checkOutAttendance(siteId, req.params.id, payload));
+});
+
+/** Zone names for a site, including zones that only appear in records. */
+safetyRouter.get('/zones', async (req, res) => {
+  const siteId = req.query.siteId;
+  if (!siteId) throw ApiError.badRequest('siteId is required');
+  res.json({ zones: await listZoneNames(siteId) });
 });
 
 export default safetyRouter;

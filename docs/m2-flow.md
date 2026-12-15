@@ -307,18 +307,19 @@ cd backend && npm run safety:recompute
 
 ## 8. Verification
 
-| Suite | Result |
+| Suite | Result (current repository) |
 |---|---|
-| Backend unit (11 hazard/scoring + 11 Safety Agent) | 22 passed |
-| Backend API integration (including 6 safety scenarios) | 14 passed |
-| Frontend Vitest (Dashboard, Safety interactions, other pages) | 7 passed |
-| AI service pytest | 6 passed |
-| `./e2e_test.sh` (13 steps: upload → AI → agents → Mongo → analytics → review → cascade delete) | passed |
+| Backend suite (agent/scoring, API/document, M1–M4 integration; 9 files) | 95 passed |
+| Frontend Vitest (Dashboard, Safety, Compliance/Insurance, M4, Module 8; 4 files) | 30 passed |
+| AI service pytest | 22 passed |
+| `./e2e_test.sh` (full scripted run through M1–M4 and Module 8) | passed |
 | `frontend` production build | passed |
 
 Integration coverage includes: worker creation validation, cross-site assignment rejection,
 repeat escalation at the 3rd occurrence, alert dedupe/status transitions, analytics math,
-assessment filters, and cascade deletion of safety data.
+assessment filters, and cascade deletion of safety data. The Module 2 specifics were verified
+when this milestone was delivered; totals above reflect the complete repository after M3, M4, and
+Module 8 were added.
 
 ---
 
@@ -331,8 +332,8 @@ assessment filters, and cascade deletion of safety data.
   five images counts as five observations and must be labelled each time.
 - **Association is 2D geometric.** Occlusion still produces unverified items.
 - **Global thresholds**, not per-class tuned.
-- **No notification transport.** Alerts exist in MongoDB and the dashboard only (no email/SMS/push).
-- **No live CCTV / video**; single-image analysis per upload.
+- **Notification transport is Module 8.** Alerts exist in MongoDB and the dashboard; the Module 8 notification service adds Email/SMS/Slack/Teams delivery, skipped-channel audit rows, and escalation. See [`m8-flow.md`](m8-flow.md).
+- **No live CCTV streaming.** Video uploads are supported (`/monitoring/upload-video`), and one CCTV/NVR still frame can be ingested per request through `/monitoring/snapshot`; continuous RTSP/ONVIF streaming is out of scope.
 
 ---
 
