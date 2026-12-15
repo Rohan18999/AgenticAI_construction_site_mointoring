@@ -332,7 +332,7 @@ Module 8 were added.
   five images counts as five observations and must be labelled each time.
 - **Association is 2D geometric.** Occlusion still produces unverified items.
 - **Global thresholds**, not per-class tuned.
-- **Notification transport is Module 8.** Alerts exist in MongoDB and the dashboard; the Module 8 notification service adds Email/SMS/Slack/Teams delivery, skipped-channel audit rows, and escalation. See [`m8-flow.md`](m8-flow.md).
+- **Notification transport is Module 8.** Alerts exist in MongoDB and the dashboard; the Module 8 notification service adds Email/SMS/Slack/Teams delivery, skipped-channel audit rows, and escalation. See [`notifications-flow.md`](notifications-flow.md).
 - **No live CCTV streaming.** Video uploads are supported (`/monitoring/upload-video`), and one CCTV/NVR still frame can be ingested per request through `/monitoring/snapshot`; continuous RTSP/ONVIF streaming is out of scope.
 
 ---

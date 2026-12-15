@@ -1,4 +1,4 @@
-# Module 8 — Notification, Escalation, and Mitigation Workflows
+# Notifications, Escalation, and Mitigation Workflows
 
 This document covers the Module 8 implementation: how notification events are
 routed, how channels deliver or record skips, how unacknowledged alerts escalate,
@@ -426,5 +426,5 @@ frontend/src/pages/Notifications.jsx        notification center UI
 frontend/src/pages/Insurance.jsx            dedicated Insurance dashboard
 frontend/src/pages/Dashboard.jsx            heatmap, zone ranking, recommendations, polling
 frontend/src/pages/tests/m8.test.jsx       Vitest coverage for Module 8 UI
-docs/m8-flow.md                             this document
+docs/notifications-flow.md                  this document
 ```

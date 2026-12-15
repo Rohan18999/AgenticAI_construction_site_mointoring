@@ -21,15 +21,14 @@
 
 **Construction Safety & Risk Intelligence** turns site photos, video clips, and CCTV snapshots into explainable hazard, worker-safety, compliance, insurance, and project-risk records. Custom-trained computer-vision models detect site conditions; deterministic decision agents interpret those detections, link them to evidence, and persist auditable results. A React dashboard and server-rendered PDF reports present the findings to site managers, safety officers, compliance reviewers, and insurers.
 
-The platform is organised into four milestones plus the Module 8 notification and workflow layer:
+The platform is organised into four milestones:
 
 | Milestone | Focus |
 | --- | --- |
 | **M1 — Site monitoring** | Dual YOLOv8 checkpoints, hazard interpretation, `Severity × Likelihood` scoring, risk heatmap, and zone risk map |
 | **M2 — Worker safety** | PPE-to-worker association, evidence-based violations, unsafe-behaviour analytics, attendance, repeat escalation, and alerts |
 | **M3 — Compliance & insurance** | 19 evidence-based requirements, inspection register, multi-policy management, exposure scoring, and an Insurance dashboard |
-| **M4 — Reporting intelligence** | Consolidated project risk score, recurring patterns, 7-day early warning, four reports plus per-incident reports, orchestration, and an Executive Command Center |
-| **Module 8 — Notifications & workflows** | Email/SMS/Slack/Teams delivery, incident escalation, and risk mitigation workflows |
+| **M4 — Reporting intelligence** | Consolidated project risk score, recurring patterns, 7-day early warning, four reports plus per-incident reports, orchestration, notifications, mitigation workflows, and an Executive Command Center |
 
 ### Design principles
 
@@ -100,9 +99,9 @@ Node.js / Express (:4100)
         ├── M3 Insurance Agent          hazards + incidents + findings → exposure score
         ├── M4 Intelligence Engine      persisted findings → project score, patterns, forecast
         ├── M4 Reporting Agent          intelligence + evidence → four reports + incident reports
-        ├── M8 Notification Service     rule-based routing → Email / SMS / Slack / Teams, escalation
-        ├── M8 Mitigation Service       recommendations → owned mitigation tasks
-        └── M4/M8 Orchestrator          coordinates the agents and persists every step
+        ├── Notification Service        rule-based routing → Email / SMS / Slack / Teams, escalation
+        ├── Mitigation Service          recommendations → owned mitigation tasks
+        └── Workflow Orchestrator       coordinates the agents and persists every step
         │
         ├── multipart (60s image / 240s video timeout)
         ▼
@@ -301,7 +300,7 @@ backend/               Node/Express API
   src/config/safetyRules.js            PPE policy, thresholds, severity escalation
   src/config/complianceRules.js        19 compliance requirements and evidence rules
   src/config/m4Rules.js                M4 versions, weights, risk bands, report types
-  src/config/notificationRules.js      Module 8 channels, event routing, severity thresholds
+  src/config/notificationRules.js      notification channels, event routing, severity thresholds
   src/config/riskRules.js              hazard rule knowledge base
   src/engine/hazardInterpreter.js      detections → hazard drafts + proximity rule
   src/engine/riskScoring.js            Severity × Likelihood → risk band
@@ -314,7 +313,7 @@ backend/               Node/Express API
   src/services/executiveAlerts.js      project-level alert upsert and auto-resolve
   src/services/reporting.js            report generation, history, latest-by-type
   src/services/projectReportPdf.js     server-side PDF rendering for project reports
-  src/services/orchestrator.js         M4/M8 workflow runner (7 steps), idempotency, step audit
+  src/services/orchestrator.js         workflow runner (7 steps), idempotency, step audit
   src/services/executive.js            executive overview + deployment health
   src/services/zones.js                risk heatmap, zone risk map, zone name resolution
   src/services/attendance.js           worker attendance register and roll-up
@@ -349,7 +348,7 @@ frontend/              React + Vite dashboard
 
 uploads/               original/ and annotated/ server-generated files
 docs/                  model provenance, module flows, deployment guide, screenshots
-e2e_test.sh            scripted end-to-end check (M1 + M2 + M3 + M4 + Module 8)
+e2e_test.sh            scripted end-to-end check (M1 + M2 + M3 + M4)
 scripts/dev.sh         start all three services together
 Makefile               setup / dev / test / build / e2e / clean shortcuts
 ```
@@ -369,10 +368,10 @@ Makefile               setup / dev / test / build / e2e / clean shortcuts
 9. **Persistence.** Hazards, worker observations, and one alert per `(assessment, violation type)` are saved with occurrence tracking. Derived records are deleted if any persistence step fails, so retries cannot be blocked by orphans.
 10. **Presentation.** The dashboard renders the original image with client-side boxes, or a video player with the nearest sampled-frame overlay. Safety Intelligence renders compliance, worker history, alerts, and daily or weekly trends.
 11. **Compliance and Insurance.** `POST /api/compliance/assess` collects the site's hazards, PPE observations, unresolved alerts, incidents, and policy records; evaluates every compliance requirement; persists each finding; and passes the findings to the Insurance Agent. Re-running creates a new history record. Resolving a finding carries forward only while the underlying evidence is unchanged.
-12. **M4/M8 orchestration.** `POST /api/executive/orchestrate` coordinates the existing agents as a seven-step workflow: collect evidence → run the M3 Compliance and Insurance Agents → run the Risk Intelligence Engine → refresh executive alerts → generate the four reports → sync mitigation tasks → publish. Each step is persisted with its status and duration, and an idempotency key prevents duplicate runs. A successful monitoring upload can trigger the same workflow automatically, and an optional timer (`M4_AUTO_ORCHESTRATE_INTERVAL_MIN`) runs scheduled compliance/orchestration cycles.
+12. **M4 orchestration.** `POST /api/executive/orchestrate` coordinates the existing agents as a seven-step workflow: collect evidence → run the M3 Compliance and Insurance Agents → run the Risk Intelligence Engine → refresh executive alerts → generate the four reports → sync mitigation tasks → publish. Each step is persisted with its status and duration, and an idempotency key prevents duplicate runs. A successful monitoring upload can trigger the same workflow automatically, and an optional timer (`M4_AUTO_ORCHESTRATE_INTERVAL_MIN`) runs scheduled compliance/orchestration cycles.
 13. **Intelligence Engine.** Consolidates hazards, PPE observations, compliance findings, and insurance exposure into one explainable 0–100 project risk score. It re-normalizes weights when evidence is missing, marks the result provisional, detects recurring patterns, produces a rule-based 7-day early warning, and ranks operational recommendations.
 14. **Reporting Agent.** Turns the same intelligence run and evidence into a Daily Site Report, Executive Risk Summary, audit-ready documentation, and a Project Health Report. A fifth report type, the per-incident report, is generated on demand (one report for each of the most recent recorded incidents, up to five) from the stored incident record, related evidence, and corrective actions. Reports are stored with the intelligence run that produced them and can be downloaded as server-rendered PDFs from the Report Center.
-15. **Module 8 notifications and workflows.** `Notification` rows are written for each eligible site contact or channel fallback. Email, SMS, Slack, and Teams each have an independent adapter; unconfigured channels are recorded as `Skipped`. High/Critical alerts that stay unacknowledged for the configured escalation window are escalated once and re-notified. `MitigationTask` rows are synced from ranked recommendations, then owned, worked, and closed with status transitions, closure notes, and overdue tracking. A periodic maintenance sweep marks overdue inspections and refreshes overdue tasks.
+15. **Notifications and mitigation workflows.** `Notification` rows are written for each eligible site contact or channel fallback. Email, SMS, Slack, and Teams each have an independent adapter; unconfigured channels are recorded as `Skipped`. High/Critical alerts that stay unacknowledged for the configured escalation window are escalated once and re-notified. `MitigationTask` rows are synced from ranked recommendations, then owned, worked, and closed with status transitions, closure notes, and overdue tracking. A periodic maintenance sweep marks overdue inspections and refreshes overdue tasks.
 
 ---
 
@@ -437,9 +436,9 @@ See [`docs/m4-flow.md`](docs/m4-flow.md) for the full model, formulas, and API. 
 - **Executive Command Center.** One screen shows project health, the consolidated score, agent status, top risks, recurring patterns, forecast, recommendations, executive alerts, report downloads, workflow history, and links to every existing dashboard.
 - **Orchestration.** The workflow service, which is not an AI agent, persists `WorkflowRun` documents with seven steps, per-step status and duration, errors, an idempotency key, and a final `Completed`, `Partial`, or `Failed` status. A failed intelligence step skips the dependent steps; a failed report step still publishes the intelligence and alerts. Manual runs are rate-limited.
 
-### Module 8 — Notifications and mitigation workflows
+### Notifications and mitigation workflows
 
-See [`docs/m8-flow.md`](docs/m8-flow.md) for the full routing matrix, escalation rules, and API. In summary:
+See [`docs/notifications-flow.md`](docs/notifications-flow.md) for the full routing matrix, escalation rules, and API. In summary:
 
 - **Four channels, one audited log.** Email (SMTP via nodemailer), SMS (Twilio-compatible REST API), Slack webhook, and Microsoft Teams webhook each have an independent adapter. A channel without configured transport records a `Skipped` row with the reason; it is never reported as delivered.
 - **Deterministic routing.** `config/notificationRules.js` maps event categories (`safety_alert`, `executive_alert`, `incident`, `escalation`, `mitigation`, `inspection`, `test`) to default channels and severities. Site notification contacts specify channels and a minimum severity; workspace fallback recipients are used only when a site has no eligible contact.
@@ -556,7 +555,7 @@ All endpoints are prefixed with `/api`.
 | GET | `/reports/:id` | One report with its site and intelligence run |
 | GET | `/reports/:id/pdf` | Download the server-rendered project report PDF |
 
-### Module 8 notifications, escalation, and mitigation
+### Notifications, escalation, and mitigation
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -608,7 +607,7 @@ cd ai-service && ./.venv/bin/pytest -q
 # Frontend: 30 Vitest tests
 cd frontend && npm test
 
-# Full scripted end-to-end run against running services (M1 + M2 + M3 + M4 + Module 8)
+# Full scripted end-to-end run against running services (M1 + M2 + M3 + M4)
 ./e2e_test.sh
 ```
 
@@ -706,7 +705,7 @@ MongoDB-specific supporting collections are `monitoring_images`, `workers`, `com
 - Reporting Agent: daily, executive, audit-ready, and project-health reports, plus on-demand per-incident reports, with PDF download
 - Executive Command Center, Report Center, and 30-second live dashboard polling
 - Seven-step orchestration workflow with step audit, idempotency, and retries
-- Module 8 Notification service: Email, SMS, Slack, and Teams channels with per-attempt audit, skipped-channel recording, retries, and escalation
+- Notification service: Email, SMS, Slack, and Teams channels with per-attempt audit, skipped-channel recording, retries, and escalation
 - Mitigation workflow: recommendation-to-task sync, ownership, due dates, status transitions, closure notes, and overdue tracking
 - CCTV/NVR still-frame snapshot ingestion with camera and zone attribution
 - Scheduled maintenance and optional orchestration runs
@@ -736,7 +735,7 @@ MongoDB-specific supporting collections are `monitoring_images`, `workers`, `com
 | [`docs/m2-flow.md`](docs/m2-flow.md) | Worker safety pipeline and API |
 | [`docs/m3-flow.md`](docs/m3-flow.md) | Compliance and Insurance Agent flow, rule catalogue, scoring, and API |
 | [`docs/m4-flow.md`](docs/m4-flow.md) | Intelligence Engine, reports, orchestration, and M4 API |
-| [`docs/m8-flow.md`](docs/m8-flow.md) | Notification channels, escalation, mitigation workflows, and Module 8 API |
+| [`docs/notifications-flow.md`](docs/notifications-flow.md) | Notification channels, escalation, mitigation workflows, and API |
 | [`docs/deployment.md`](docs/deployment.md) | Production deployment, reliability, security, and monitoring |
 | [`docs/annotation-guide.md`](docs/annotation-guide.md) | Annotation conventions for the environment and electrical checkpoint |
 

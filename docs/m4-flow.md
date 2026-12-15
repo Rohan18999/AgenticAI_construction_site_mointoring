@@ -283,7 +283,7 @@ Each step persists `status`, `startedAt`, `finishedAt`, `durationMs`, `detail` a
   ends `Partial`.
 - The `mitigation` step synchronises the mitigation register from the new intelligence run. A
   failure there is recorded on that step and does not discard the reports. See
-  [`m8-flow.md`](m8-flow.md) for task lifecycle, ownership, and closure rules.
+  [`notifications-flow.md`](notifications-flow.md) for task lifecycle, ownership, and closure rules.
 - Every run stores the failed-step errors and a human summary.
 
 ### Idempotency
