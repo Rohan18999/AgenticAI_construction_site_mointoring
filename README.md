@@ -1,46 +1,58 @@
+<div align="center">
+
 # Construction Safety & Risk Intelligence Platform
 
 **AI-assisted construction site monitoring, worker safety, regulatory compliance, and project-level risk intelligence.**
 
-<p align="center">
-  <img alt="Node.js 20+" src="https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white" />
-  <img alt="Python 3.10–3.13" src="https://img.shields.io/badge/Python-3.10--3.13-3776AB?logo=python&logoColor=white" />
-  <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white" />
-  <img alt="MongoDB Atlas" src="https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white" />
-  <img alt="147 tests" src="https://img.shields.io/badge/tests-147-2ea44f" />
-</p>
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](#tech-stack)
+[![Python](https://img.shields.io/badge/Python-3.10--3.13-3776AB?logo=python&logoColor=white)](#tech-stack)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](#tech-stack)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](#tech-stack)
+[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)](#tech-stack)
+[![Tests](https://img.shields.io/badge/tests-147-2ea44f)](#testing)
+
+[Overview](#overview) · [Quick start](#quick-start) · [Architecture](#architecture) · [API reference](#api-reference) · [Documentation](#documentation)
+
+</div>
+
+---
 
 ## Overview
 
-Construction Safety & Risk Intelligence is an end-to-end platform that turns site photos and video clips into explainable hazard, worker-safety, compliance, insurance, and project-risk records. It combines custom-trained computer vision with deterministic decision agents and presents the results through a React dashboard with downloadable PDF reports.
+**Construction Safety & Risk Intelligence** turns site photos, video clips, and CCTV snapshots into explainable hazard, worker-safety, compliance, insurance, and project-risk records. Custom-trained computer-vision models detect site conditions; deterministic decision agents interpret those detections, link them to evidence, and persist auditable results. A React dashboard and server-rendered PDF reports present the findings to site managers, safety officers, compliance reviewers, and insurers.
 
-The platform is delivered in four milestones plus the Module 8 notification and workflow layer:
+The platform is organised into four milestones plus the Module 8 notification and workflow layer:
 
 | Milestone | Focus |
 | --- | --- |
-| **M1** | Site and media monitoring: dual YOLOv8 checkpoints, hazard interpretation, Severity × Likelihood scoring, risk heatmap, and zone risk map |
-| **M2** | Worker safety: PPE-to-worker association, evidence-based violations, unsafe-behaviour analytics, attendance, repeat escalation, and alerts |
-| **M3** | Compliance and insurance: 19 evidence-based requirements, inspection register, multi-policy management, exposure scoring, and an Insurance dashboard |
-| **M4** | Reporting intelligence: project risk score, recurring patterns, 7-day early warning, four reports plus per-incident reports, orchestration, and an executive dashboard |
-| **Module 8** | Notification and workflow: Email/SMS/Slack/Teams delivery, incident escalation, and risk mitigation workflows |
+| **M1 — Site monitoring** | Dual YOLOv8 checkpoints, hazard interpretation, `Severity × Likelihood` scoring, risk heatmap, and zone risk map |
+| **M2 — Worker safety** | PPE-to-worker association, evidence-based violations, unsafe-behaviour analytics, attendance, repeat escalation, and alerts |
+| **M3 — Compliance & insurance** | 19 evidence-based requirements, inspection register, multi-policy management, exposure scoring, and an Insurance dashboard |
+| **M4 — Reporting intelligence** | Consolidated project risk score, recurring patterns, 7-day early warning, four reports plus per-incident reports, orchestration, and an Executive Command Center |
+| **Module 8 — Notifications & workflows** | Email/SMS/Slack/Teams delivery, incident escalation, and risk mitigation workflows |
 
 ### Design principles
 
-- **Evidence over assumption.** Missing or invisible PPE is reported as unverified, not as a violation.
-- **Explainability by construction.** Every score, finding, pattern, forecast driver, and recommendation carries a rationale and, where applicable, source-record references.
-- **Determinism.** The same evidence produces the same result. No LLM is used in the decision, scoring, or reporting paths.
-- **Data completeness is explicit.** Missing evidence lowers a project's completeness score and marks the result provisional; it is never silently treated as zero risk.
-- **Auditability.** Reports and workflows retain versions, timestamps, reviewer stamps, and evidence links.
-- **Honest notifications.** Every dispatch attempt is recorded. A channel without transport configuration is stored as `Skipped`, never as delivered.
-- **Human records stay human.** Attendance, incidents, inspections, and injury reports are entered by a person or an access-control import; they are never inferred from a detection.
+| Principle | What it means in practice |
+| --- | --- |
+| **Evidence over assumption** | Missing or invisible PPE is reported as *unverified*, never as a violation. |
+| **Explainability by construction** | Every score, finding, pattern, forecast driver, and recommendation carries a rationale and source-record references. |
+| **Determinism** | The same evidence produces the same result. No LLM is used in decision, scoring, or reporting paths. |
+| **Explicit completeness** | Missing evidence lowers the completeness score and marks results provisional; it is never treated as zero risk. |
+| **Auditability** | Reports and workflows retain versions, timestamps, reviewer stamps, and evidence links. |
+| **Honest notifications** | Every dispatch attempt is recorded. A channel without a configured transport is stored as `Skipped`, never as delivered. |
+| **Human records stay human** | Attendance, incidents, inspections, and injury reports are entered by a person or imported; they are never inferred from a detection. |
+
+---
 
 ## Contents
 
 - [Key capabilities](#key-capabilities)
 - [Architecture](#architecture)
+- [Tech stack](#tech-stack)
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
+- [Configuration](#configuration)
 - [Repository layout](#repository-layout)
 - [Processing pipeline](#processing-pipeline)
 - [Risk and intelligence models](#risk-and-intelligence-models)
@@ -48,8 +60,11 @@ The platform is delivered in four milestones plus the Module 8 notification and 
 - [Testing](#testing)
 - [Database and indexes](#database-and-indexes)
 - [Error handling](#error-handling)
-- [Scope](#scope)
+- [Scope and limitations](#scope-and-limitations)
 - [Documentation](#documentation)
+- [Acknowledgements](#acknowledgements)
+
+---
 
 ## Key capabilities
 
@@ -57,21 +72,23 @@ The platform is delivered in four milestones plus the Module 8 notification and 
 | --- | --- |
 | **Media monitoring** | Image and video upload, CCTV snapshot ingestion (`sourceType`, camera, zone), duplicate detection, two YOLOv8 checkpoints, annotated evidence, and per-frame video timelines |
 | **Hazard intelligence** | Rule-based hazard interpretation, forklift–worker proximity checks, `S × L` scoring, status workflow, review stamps, probability × impact risk heatmap, and zone risk map |
-| **Worker safety** | One-to-one PPE-to-worker association, per-site PPE policy, explicit `no_*` evidence, unsafe-behaviour analytics beyond PPE, worker attendance register, repeat-violation escalation, and alert review |
+| **Worker safety** | One-to-one PPE-to-worker association, per-site PPE policy, explicit `no_*` evidence, unsafe-behaviour analytics, worker attendance register, repeat-violation escalation, and alert review |
 | **Compliance** | 19 evidence-based requirements across safety standards, building codes, environmental regulations, and insurance, with audit-readiness scoring and an inspection register |
 | **Insurance** | Explainable 0–100 exposure model, multi-policy management, PDF extraction with OCR, human confirmation before verification, and a dedicated Insurance dashboard |
 | **Project intelligence** | Consolidated project risk score, data-completeness reporting, top-risk grouping, recurring-pattern detection, ranked recommendations, live dashboard refresh, and zone risk ranking |
 | **Early warning** | Deterministic 7-day warning with explicit drivers, confidence, and a non-guarantee disclaimer |
 | **Reporting** | Daily Site Report, Executive Risk Summary, audit-ready documentation, Project Health Report, and on-demand per-incident reports with server-rendered PDFs |
 | **Orchestration** | Seven-step workflow with per-step audit, idempotency keys, retries, partial-failure handling, and rate limiting |
-| **Notifications** | Email (SMTP), SMS (Twilio-compatible), Slack, and Teams delivery for safety, executive, incident, inspection, and mitigation events, with per-attempt audit and escalation of unacknowledged High/Critical alerts |
+| **Notifications** | Email (SMTP), SMS (Twilio-compatible), Slack, and Microsoft Teams delivery for safety, executive, incident, inspection, and mitigation events, with per-attempt audit and escalation of unacknowledged High/Critical alerts |
 | **Mitigation workflows** | Recommendations become owned mitigation tasks with priority, due date, status transitions, closure notes, overdue tracking, and summary metrics |
 | **Operations** | Health and deployment checks, single-origin production serving, index synchronization, cascade deletion, scheduled maintenance/compliance runs, and structured logging |
+
+---
 
 ## Architecture
 
 ```text
-React (Vite, :5173)
+React + Vite (:5173)
         │  REST + multipart
         ▼
 Node.js / Express (:4100)
@@ -85,7 +102,7 @@ Node.js / Express (:4100)
         ├── M4 Reporting Agent          intelligence + evidence → four reports + incident reports
         ├── M8 Notification Service     rule-based routing → Email / SMS / Slack / Teams, escalation
         ├── M8 Mitigation Service       recommendations → owned mitigation tasks
-        └── M4/M8 Orchestrator          coordinates the agents, persists every step
+        └── M4/M8 Orchestrator          coordinates the agents and persists every step
         │
         ├── multipart (60s image / 240s video timeout)
         ▼
@@ -102,6 +119,20 @@ MongoDB Atlas
 **Perception versus judgement.** FastAPI reports that a bounding box is 91% likely to be `no_helmet`. The Node Safety Agent decides whether that detection belongs to a specific worker and whether it constitutes a violation under the site's PPE policy.
 
 **Two checkpoints.** The PPE checkpoint reliably detects its 12 PPE and machinery classes. A second, dedicated 8-class site-condition model handles environmental and electrical hazards. If `models/env_v1.pt` is absent, the service degrades gracefully to PPE-only and reports this in `/health`.
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| **Frontend** | React 18, Vite 6, React Router 6, Recharts, Axios |
+| **Backend API** | Node.js 20+, Express 5, Mongoose 8, Multer, Helmet, PDFKit, Nodemailer |
+| **AI service** | Python 3.10–3.13, FastAPI, Uvicorn, Ultralytics YOLOv8, PyTorch, OpenCV, PyMuPDF, Tesseract OCR |
+| **Database** | MongoDB Atlas |
+| **Testing** | Vitest (backend and frontend), pytest (AI service), scripted Bash E2E suite |
+
+---
 
 ## Screenshots
 
@@ -123,6 +154,8 @@ MongoDB Atlas
 
 The interface uses a neutral slate canvas, navy navigation, and a safety-blue accent. Raw detections are teal, confirmed PPE hazards are red, and site-condition hazards are amber. Every hazard row displays `S × L = score`. The Safety Intelligence page applies the same system to PPE compliance, worker history, and alerts. The Compliance & Insurance page uses green for compliant requirements, red for open violations, amber for pending evidence, and an explainable 0–100 insurance exposure score.
 
+---
+
 ## Quick start
 
 ### Requirements
@@ -132,7 +165,16 @@ The interface uses a neutral slate canvas, navy navigation, and a safety-blue ac
 - A MongoDB Atlas cluster
 - The two model checkpoints: `ai-service/models/ppe_v1.pt` and `ai-service/models/env_v1.pt`
 
-### Development
+### Option A — One-command setup
+
+```bash
+make setup   # install backend + frontend dependencies and create the AI venv
+make dev     # start AI service, backend API, and frontend together via scripts/dev.sh
+```
+
+`scripts/dev.sh` requires `MONGODB_URI` to be set in `backend/.env` and starts all three services with coordinated shutdown on exit.
+
+### Option B — Manual setup
 
 ```bash
 git clone https://github.com/Rohan18999/AgenticAI_construction_site_mointoring.git
@@ -157,7 +199,7 @@ npm run dev   # listens on :4100
 cd frontend
 npm install
 cp .env.example .env
-npm run dev
+npm run dev   # http://localhost:5173
 ```
 
 Open <http://localhost:5173>, create a site, and upload an image or video from **Media monitoring**. The application starts with an empty database; no seed data is included.
@@ -188,6 +230,52 @@ cd ai-service
 
 The script downloads the CC BY 4.0 Construction-OHMDJ dataset, verifies that all eight supported environment, electrical, and structural classes are present, trains with MPS on supported Macs or CPU otherwise for up to 80 epochs by default, evaluates a held-out test split when available, and writes `models/env_v1.pt`. Restart the AI service after training so it loads the new checkpoint.
 
+---
+
+## Configuration
+
+Every service ships with an `.env.example`. Copy it to `.env` and adjust as needed. Secrets (`.env`), runtime uploads, and model weights (`.pt`) are excluded from version control.
+
+### Backend (`backend/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `MONGODB_URI` | **Required.** MongoDB Atlas connection string, including database name |
+| `PORT` | API port (default `4100`) |
+| `NODE_ENV` | `development`, `production`, or `test` |
+| `AI_SERVICE_URL` | FastAPI base URL (default `http://127.0.0.1:8000`) |
+| `CORS_ORIGIN` | Comma-separated allowed frontend origins |
+| `UPLOAD_DIR` | Local storage directory for original and annotated media |
+| `MAX_UPLOAD_MB`, `MAX_VIDEO_MB`, `MAX_INSURANCE_MB` | Size limits for images, videos, and insurance PDFs |
+| `UPLOAD_RATE_WINDOW_MS`, `UPLOAD_RATE_MAX` | Upload rate limiting (default: 20 requests/minute) |
+| `M4_AUTO_ORCHESTRATE` | Run the orchestration workflow after successful uploads (default `true`) |
+| `M4_AUTO_ORCHESTRATE_INTERVAL_MIN` | Optional scheduled orchestration interval (`0` disables) |
+| `NOTIFICATIONS_ENABLED` | Enable notification dispatch and the maintenance scheduler |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_REPLY_TO`, `NOTIFY_EMAIL_TO` | Email transport and workspace fallback recipient |
+| `SMS_PROVIDER_URL`, `SMS_PROVIDER_TOKEN`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `SMS_FROM`, `NOTIFY_SMS_TO` | SMS transport configuration |
+| `SLACK_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL` | Slack and Microsoft Teams incoming webhooks |
+| `ALERT_ESCALATION_MINUTES` | Default escalation window for unacknowledged High/Critical alerts |
+| `SERVE_FRONTEND` | Serve the built React app from Express in production |
+
+### AI service (`ai-service/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `MODEL_PATH`, `MODEL_VERSION` | PPE checkpoint path and reported version |
+| `ENV_MODEL_PATH` | Environment/electrical checkpoint path |
+| `CONF_THRESHOLD`, `ENV_CONF_THRESHOLD`, `IOU_THRESHOLD` | Detection thresholds (default `0.35` PPE, `0.30` environment, `0.45` IoU) |
+| `VIDEO_MAX_FRAMES`, `VIDEO_MAX_SECONDS` | Video sampling limits |
+| `INSURANCE_OCR_DPI`, `INSURANCE_OCR_LANG` | PDF OCR settings |
+| `ROBOFLOW_API_KEY` | Only needed for dataset download and training |
+
+### Frontend (`frontend/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_URL` | Backend API base URL (default `http://127.0.0.1:4100/api`) |
+
+---
+
 ## Repository layout
 
 ```text
@@ -214,9 +302,9 @@ backend/               Node/Express API
   src/config/complianceRules.js        19 compliance requirements and evidence rules
   src/config/m4Rules.js                M4 versions, weights, risk bands, report types
   src/config/notificationRules.js      Module 8 channels, event routing, severity thresholds
+  src/config/riskRules.js              hazard rule knowledge base
   src/engine/hazardInterpreter.js      detections → hazard drafts + proximity rule
   src/engine/riskScoring.js            Severity × Likelihood → risk band
-  src/config/riskRules.js              hazard rule knowledge base
   src/services/monitoring.js           upload pipeline, dedupe, safety alert upserts
   src/services/safetyWorkers.js        worker assignment, repeat-violation history
   src/services/compliance.js           evidence collection, assessment runs, reports
@@ -260,32 +348,33 @@ frontend/              React + Vite dashboard
   src/pages/tests/                     30 Vitest tests
 
 uploads/               original/ and annotated/ server-generated files
-docs/model.md          checkpoint, dataset, and metric provenance
-docs/m2-safety.md      Safety Agent rules, alerts, and analytics semantics
-docs/m3-flow.md        Compliance and Insurance Agent flow, rules, scoring, and API
-docs/m4-flow.md        Reporting Intelligence and Enterprise Deployment flow and API
-docs/m8-flow.md        Notification, escalation, and mitigation workflow rules and API
-docs/deployment.md     production deployment, reliability, security, and monitoring
+docs/                  model provenance, module flows, deployment guide, screenshots
 e2e_test.sh            scripted end-to-end check (M1 + M2 + M3 + M4 + Module 8)
+scripts/dev.sh         start all three services together
+Makefile               setup / dev / test / build / e2e / clean shortcuts
 ```
+
+---
 
 ## Processing pipeline
 
-1. `POST /api/sites` creates the site that every record belongs to. Sites store a `requiredPpe` policy that defaults to helmet, vest, gloves, boots, and goggles, plus an optional `startDate`, named `zones`, `notificationContacts`, and `escalationMinutes`.
-2. `POST /api/monitoring/upload` (multipart field `image`, plus `siteId`) or `POST /api/monitoring/upload-video` (field `video`) is rate-limited to 20 requests per minute. `POST /api/monitoring/snapshot` ingests one CCTV/NVR still frame with a camera name and optional zone; it runs through the same validation and analysis pipeline. Files are read into memory by multer and are never written to disk before validation. An optional `zone` on any upload assigns resulting hazards, assessments, alerts, and incidents to a named site zone.
-3. `validateFile()` and `validateVideoFile()` check MIME type, size (10 MB image or 120 MB video), and magic bytes.
-4. `sha256(buffer)` plus `MonitoringImage.findOne({siteId, fileHash})` returns the existing analysis for a duplicate upload. The unique index `{siteId, fileHash}` is the concurrency backstop.
-5. The buffer is sent to FastAPI `/analyze` or `/analyze-video`. FastAPI validates content type and size, decodes with OpenCV, and runs both checkpoints (`conf=0.35` for PPE, `0.30` for environment, `iou=0.45`). Videos are sampled to at most 24 frames, inferred per frame, and aggregated into same-class IoU tracks with first- and last-seen timestamps.
-6. Detections and image dimensions, or video metadata and frames, return to Node.
-7. **Site Risk Agent:** `interpret()` maps missing-PPE and site-condition classes through `classRules` and runs the forklift–worker proximity rule. `riskScoring` computes **S × L**.
-8. **Safety Agent:** one-to-one PPE-to-worker association, evidence-based violation rules, per-site required PPE, and `unknownItems` for PPE that was not visible.
-9. Records are persisted: hazards, worker observations, and one alert per `(assessment, violation type)` with occurrence tracking. Derived records are deleted if any persistence step fails, so retries cannot be blocked by orphans.
-10. The dashboard renders the original image with client-side boxes, or a video player with the nearest sampled-frame overlay. Safety Intelligence renders compliance, worker history, alerts, and daily or weekly trends.
-11. **Compliance and Insurance:** `POST /api/compliance/assess` collects the site's hazards, PPE observations, unresolved alerts, incidents, and policy records; evaluates every compliance requirement; persists each finding; and passes the findings to the Insurance Agent. Re-running creates a new history record. Resolving a finding carries forward only while the underlying evidence is unchanged.
-12. **M4/M8 orchestration:** `POST /api/executive/orchestrate` coordinates the existing agents as a seven-step workflow: collect evidence → run the M3 Compliance and Insurance Agents → run the Risk Intelligence Engine → refresh executive alerts → generate the four reports → sync mitigation tasks → publish. Each step is persisted with its status and duration, and an idempotency key prevents duplicate runs. A successful monitoring upload can trigger the same workflow automatically, and an optional timer (`M4_AUTO_ORCHESTRATE_INTERVAL_MIN`) runs scheduled compliance/orchestration cycles.
-13. **Intelligence Engine:** consolidates hazards, PPE observations, compliance findings, and insurance exposure into one explainable 0–100 project risk score. It re-normalizes weights when evidence is missing, marks the result provisional, detects recurring patterns, produces a rule-based 7-day early warning, and ranks operational recommendations.
-14. **Reporting Agent:** turns the same intelligence run and evidence into a Daily Site Report, Executive Risk Summary, audit-ready documentation, and a Project Health Report. A fifth report type, the per-incident report, is generated on demand (one report for each of the most recent recorded incidents, up to five) from the stored incident record, related evidence, and corrective actions. Reports are stored with the intelligence run that produced them and can be downloaded as server-rendered PDFs from the Report Center.
-15. **Module 8 notifications and workflows:** `Notification` rows are written for each eligible site contact or channel fallback. Email, SMS, Slack, and Teams each have an independent adapter; unconfigured channels are recorded as `Skipped`. High/Critical alerts that stay unacknowledged for the configured escalation window are escalated once and re-notified. `MitigationTask` rows are synced from ranked recommendations, then owned, worked, and closed with status transitions, closure notes, and overdue tracking. A periodic maintenance sweep marks overdue inspections and refreshes overdue tasks.
+1. **Site setup.** `POST /api/sites` creates the site that every record belongs to. Sites store a `requiredPpe` policy that defaults to helmet, vest, gloves, boots, and goggles, plus an optional `startDate`, named `zones`, `notificationContacts`, and `escalationMinutes`.
+2. **Ingestion.** `POST /api/monitoring/upload` (multipart field `image`, plus `siteId`) or `POST /api/monitoring/upload-video` (field `video`) is rate-limited to 20 requests per minute. `POST /api/monitoring/snapshot` ingests one CCTV/NVR still frame with a camera name and optional zone; it runs through the same validation and analysis pipeline. Files are read into memory by multer and are never written to disk before validation. An optional `zone` on any upload assigns resulting hazards, assessments, alerts, and incidents to a named site zone.
+3. **Validation.** `validateFile()` and `validateVideoFile()` check MIME type, size (10 MB image or 120 MB video), and magic bytes.
+4. **Deduplication.** `sha256(buffer)` plus `MonitoringImage.findOne({siteId, fileHash})` returns the existing analysis for a duplicate upload. The unique index `{siteId, fileHash}` is the concurrency backstop.
+5. **Perception.** The buffer is sent to FastAPI `/analyze` or `/analyze-video`. FastAPI validates content type and size, decodes with OpenCV, and runs both checkpoints (`conf=0.35` for PPE, `0.30` for environment, `iou=0.45`). Videos are sampled to at most 24 frames, inferred per frame, and aggregated into same-class IoU tracks with first- and last-seen timestamps.
+6. **Return of results.** Detections and image dimensions, or video metadata and frames, return to Node.
+7. **Site Risk Agent.** `interpret()` maps missing-PPE and site-condition classes through `classRules` and runs the forklift–worker proximity rule. `riskScoring` computes **S × L**.
+8. **Safety Agent.** One-to-one PPE-to-worker association, evidence-based violation rules, per-site required PPE, and `unknownItems` for PPE that was not visible.
+9. **Persistence.** Hazards, worker observations, and one alert per `(assessment, violation type)` are saved with occurrence tracking. Derived records are deleted if any persistence step fails, so retries cannot be blocked by orphans.
+10. **Presentation.** The dashboard renders the original image with client-side boxes, or a video player with the nearest sampled-frame overlay. Safety Intelligence renders compliance, worker history, alerts, and daily or weekly trends.
+11. **Compliance and Insurance.** `POST /api/compliance/assess` collects the site's hazards, PPE observations, unresolved alerts, incidents, and policy records; evaluates every compliance requirement; persists each finding; and passes the findings to the Insurance Agent. Re-running creates a new history record. Resolving a finding carries forward only while the underlying evidence is unchanged.
+12. **M4/M8 orchestration.** `POST /api/executive/orchestrate` coordinates the existing agents as a seven-step workflow: collect evidence → run the M3 Compliance and Insurance Agents → run the Risk Intelligence Engine → refresh executive alerts → generate the four reports → sync mitigation tasks → publish. Each step is persisted with its status and duration, and an idempotency key prevents duplicate runs. A successful monitoring upload can trigger the same workflow automatically, and an optional timer (`M4_AUTO_ORCHESTRATE_INTERVAL_MIN`) runs scheduled compliance/orchestration cycles.
+13. **Intelligence Engine.** Consolidates hazards, PPE observations, compliance findings, and insurance exposure into one explainable 0–100 project risk score. It re-normalizes weights when evidence is missing, marks the result provisional, detects recurring patterns, produces a rule-based 7-day early warning, and ranks operational recommendations.
+14. **Reporting Agent.** Turns the same intelligence run and evidence into a Daily Site Report, Executive Risk Summary, audit-ready documentation, and a Project Health Report. A fifth report type, the per-incident report, is generated on demand (one report for each of the most recent recorded incidents, up to five) from the stored incident record, related evidence, and corrective actions. Reports are stored with the intelligence run that produced them and can be downloaded as server-rendered PDFs from the Report Center.
+15. **Module 8 notifications and workflows.** `Notification` rows are written for each eligible site contact or channel fallback. Email, SMS, Slack, and Teams each have an independent adapter; unconfigured channels are recorded as `Skipped`. High/Critical alerts that stay unacknowledged for the configured escalation window are escalated once and re-notified. `MitigationTask` rows are synced from ranked recommendations, then owned, worked, and closed with status transitions, closure notes, and overdue tracking. A periodic maintenance sweep marks overdue inspections and refreshes overdue tasks.
+
+---
 
 ## Risk and intelligence models
 
@@ -358,6 +447,8 @@ See [`docs/m8-flow.md`](docs/m8-flow.md) for the full routing matrix, escalation
 - **Incident escalation.** High/Critical safety and executive alerts that remain unacknowledged past the site's `escalationMinutes` (default from `ALERT_ESCALATION_MINUTES`) are escalated once, stamped with the new level and time, and notified through the escalation routing.
 - **Mitigation workflow.** Ranked intelligence recommendations sync into `MitigationTask` rows with stable keys, owners, due dates, and priority. Tasks move through `Open`, `In Progress`, `Blocked`, `Closed`, and `Cancelled`; closing requires a closure note. Re-syncs refresh open tasks without reopening closed ones, and overdue status is derived on every read.
 - **Live configuration view.** The Notifications page shows channel configuration, routing rules, delivery log, summary counts, and a test dispatch action that records skipped channels honestly. Sites without notification transport configured remain fully functional; notifications simply appear as `Skipped`.
+
+---
 
 ## API reference
 
@@ -503,6 +594,8 @@ All endpoints are prefixed with `/api`.
 | POST | `/analyze-video` | Multipart `video`, form `annotate` |
 | POST | `/insurance/extract` | PDF text and OCR extraction |
 
+---
+
 ## Testing
 
 ```bash
@@ -519,6 +612,8 @@ cd frontend && npm test
 ./e2e_test.sh
 ```
 
+Convenience targets: `make test` runs all three suites; `make e2e` runs the scripted end-to-end check; `make build` builds the production frontend.
+
 The integration suites run against isolated databases on the same MongoDB server, derived from `MONGODB_URI` and overridable with `MONGODB_URI_TEST`. The M1–M3 suite uses `construction_risk_test`; the M4 suite uses `construction_risk_m4_test`, so both can run in parallel. Both suites refuse to run unless the database name contains `test`, ensuring the development database is never touched.
 
 **Totals: 95 backend + 22 AI-service + 30 frontend = 147 tests**, plus the scripted E2E suite.
@@ -528,6 +623,8 @@ To run every service together:
 ```bash
 ./scripts/dev.sh
 ```
+
+---
 
 ## Database and indexes
 
@@ -551,7 +648,7 @@ The specification's database schema is drawn as PostgreSQL tables. The implement
 
 MongoDB-specific supporting collections are `monitoring_images`, `workers`, `compliance_assessments`, `insurance_policies`, `insurance_documents`, `project_intelligence`, and `workflow_runs`. Mongoose schemas enforce required fields, enums, lengths, references, and unique indexes in the same role a relational schema would use constraints.
 
-Indexes that matter for correctness:
+### Indexes that matter for correctness
 
 - `MonitoringImage {siteId, fileHash}` unique — upload idempotency.
 - `SafetyAssessment {imageId, observationIndex}` unique — no duplicate observations on retry.
@@ -569,6 +666,8 @@ Indexes that matter for correctness:
 - `ProjectIntelligence {siteId, generatedAt}` and `ProjectReport {siteId, reportType, generatedAt}` — fast latest and history queries for the executive dashboard and report center.
 - Legacy databases: `npm run migrate:insurance-policies` (also run automatically at startup via `syncIndexes()`) removes the old unique `siteId` index from `insurance_policies`.
 
+---
+
 ## Error handling
 
 | Scenario | Behavior |
@@ -581,7 +680,9 @@ Indexes that matter for correctness:
 | Bad or unknown route | Structured `{error, path}` `404` |
 | Unhandled exception | Structured JSON log and a generic `500` response with no internal details leaked |
 
-## Scope
+---
+
+## Scope and limitations
 
 ### Implemented
 
@@ -619,18 +720,30 @@ Indexes that matter for correctness:
 - Statistical incident prediction (the M4 forecast is an explicit rule-based early warning)
 - Automatic premium or claim-amount calculation
 - Trip-hazard detection
-- Live CCTV streaming/video analytics and IoT sensor integration (still-frame snapshots accepted; cloud object storage out of scope)
+- Live CCTV streaming/video analytics and IoT sensor integration (still-frame snapshots are accepted; cloud object storage is out of scope)
 - Multi-user authentication, SSO, and multi-tenant authorization
 - Mobile applications
+
+---
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
 | [`docs/model.md`](docs/model.md) | Dataset, checkpoint, and metric provenance, including limitations of the available PPE checkpoint |
+| [`docs/m1-flow.md`](docs/m1-flow.md) | Site monitoring flow and hazard scoring |
 | [`docs/m2-safety.md`](docs/m2-safety.md) | Safety Agent rules, alerts, and analytics semantics |
+| [`docs/m2-flow.md`](docs/m2-flow.md) | Worker safety pipeline and API |
 | [`docs/m3-flow.md`](docs/m3-flow.md) | Compliance and Insurance Agent flow, rule catalogue, scoring, and API |
-| [`docs/m4-flow.md`](docs/m4-flow.md) | Intelligence Engine, four reports, orchestration, and M4 API |
+| [`docs/m4-flow.md`](docs/m4-flow.md) | Intelligence Engine, reports, orchestration, and M4 API |
 | [`docs/m8-flow.md`](docs/m8-flow.md) | Notification channels, escalation, mitigation workflows, and Module 8 API |
 | [`docs/deployment.md`](docs/deployment.md) | Production deployment, reliability, security, and monitoring |
 | [`docs/annotation-guide.md`](docs/annotation-guide.md) | Annotation conventions for the environment and electrical checkpoint |
+
+---
+
+## Acknowledgements
+
+- **Ultralytics** for YOLOv8 and the training/inference framework.
+- The **Ultralytics Construction-PPE** dataset and the Roboflow Universe **Construction-OHMDJ** dataset (CC BY 4.0) used to train and evaluate the environment and electrical checkpoint. Full provenance and limitations are documented in [`docs/model.md`](docs/model.md).
+- The open-source communities behind FastAPI, Express, React, Vite, MongoDB, PyMuPDF, and Tesseract OCR.
