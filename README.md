@@ -10,6 +10,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](#tech-stack)
 [![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas-47A248?logo=mongodb&logoColor=white)](#tech-stack)
 [![Tests](https://img.shields.io/badge/tests-147-2ea44f)](#testing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
 
 [Overview](#overview) · [Quick start](#quick-start) · [Architecture](#architecture) · [API reference](#api-reference) · [Documentation](#documentation)
 
@@ -62,6 +63,7 @@ The platform is organised into four milestones:
 - [Scope and limitations](#scope-and-limitations)
 - [Documentation](#documentation)
 - [Acknowledgements](#acknowledgements)
+- [License](#license)
 
 ---
 
@@ -746,3 +748,35 @@ MongoDB-specific supporting collections are `monitoring_images`, `workers`, `com
 - **Ultralytics** for YOLOv8 and the training/inference framework.
 - The **Ultralytics Construction-PPE** dataset and the Roboflow Universe **Construction-OHMDJ** dataset (CC BY 4.0) used to train and evaluate the environment and electrical checkpoint. Full provenance and limitations are documented in [`docs/model.md`](docs/model.md).
 - The open-source communities behind FastAPI, Express, React, Vite, MongoDB, PyMuPDF, and Tesseract OCR.
+
+---
+
+## License
+
+This project is released under the **MIT License**.
+
+```text
+MIT License
+
+Copyright (c) 2026 Rohan18999
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+See [`LICENSE`](LICENSE) for the canonical license text.
